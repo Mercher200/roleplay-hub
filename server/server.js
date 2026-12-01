@@ -4,11 +4,11 @@ require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 
 const express = require('express');
 const cors = require('cors');
-const http = require('http'); // ← Добавлено для Socket.IO
+const http = require('http'); 
 
 const { sequelize } = require('./models');
 const { connectMongo } = require('./src/mongo');
-const { setupSocket } = require('./src/socket'); // ← Импорт логики Socket.IO
+const { setupSocket } = require('./src/socket'); 
 
 // Роутеры
 const authRouter = require('./src/routes/auth');
@@ -50,28 +50,21 @@ app.use('/api/rooms', roomsRouter);
 app.use('/api/rooms/:id', messagesRouter); // Для /messages и /roll
 app.use('/api/characters', charactersRouter);
 
-// ================= ОБРАБОТКА ОШИБОК =================
-// Должно идти строго после всех роутов
 app.use(notFoundHandler);
 app.use(errorHandler);
 
-// ================= ЗАПУСК =================
+
 (async () => {
   try {
-    // 1. Подключаем реляционную БД (PostgreSQL)
     await sequelize.authenticate();
     console.log('PostgreSQL connected');
 
-    // 2. Подключаем документную БД (MongoDB)
     await connectMongo();
 
-    // 3. Создаем HTTP-сервер на базе Express
     const server = http.createServer(app);
 
-    // 4. Инициализируем Socket.IO и передаем ему наш сервер
     setupSocket(server);
 
-    // 5. Запускаем сервер
     server.listen(PORT, () => {
       console.log(`RolePlay Hub server running on http://localhost:${PORT}`);
     });

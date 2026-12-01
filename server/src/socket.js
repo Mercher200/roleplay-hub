@@ -1,19 +1,19 @@
 // server/src/socket.js
 const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
-const { User, RoomParticipant } = require('../models'); // Sequelize модели
-const Message = require('./models/mongo/Message'); // Mongoose модель
+const { User, RoomParticipant } = require('../models'); 
+const Message = require('./models/mongo/Message'); 
 const { rollDice } = require('./utils/dice');
 
 function setupSocket(server) {
   const io = new Server(server, {
     cors: {
-      origin: 'http://localhost:5173', // Адрес нашего React-приложения
+      origin: 'http://localhost:5173', 
       methods: ['GET', 'POST']
     }
   });
 
-  // Middleware для проверки JWT токена при подключении
+
   io.use(async (socket, next) => {
     try {
       const token = socket.handshake.auth?.token;
@@ -23,7 +23,7 @@ function setupSocket(server) {
       const user = await User.findByPk(decoded.id, { attributes: ['id', 'username'] });
       if (!user) return next(new Error('Пользователь не найден'));
 
-      socket.user = user; // Сохраняем юзера в объект сокета
+      socket.user = user; 
       next();
     } catch (err) {
       next(new Error('Недействительный токен'));
@@ -33,10 +33,8 @@ function setupSocket(server) {
   io.on('connection', (socket) => {
     console.log(`🔌 WebSocket подключен: ${socket.user.username} (${socket.id})`);
 
-    // Событие: вход в комнату
     socket.on('joinRoom', async (roomId) => {
       try {
-        // Проверяем, что пользователь реально вступил в комнату
         const participant = await RoomParticipant.findOne({
           where: { roomId, userId: socket.user.id }
         });
@@ -47,7 +45,6 @@ function setupSocket(server) {
         socket.join(`room_${roomId}`);
         socket.roomId = roomId;
 
-        // Системное уведомление о входе
         const sysMsg = await Message.create({
           roomId,
           userId: socket.user.id,
@@ -62,7 +59,6 @@ function setupSocket(server) {
       }
     });
 
-    // Событие: текстовое сообщение
     socket.on('chatMessage', async ({ roomId, text }) => {
       try {
         if (!text.trim()) return;
@@ -75,14 +71,12 @@ function setupSocket(server) {
           text: text.trim()
         });
 
-        // Отправляем всем в комнате (включая себя)
         io.to(`room_${roomId}`).emit('newMessage', message);
       } catch (err) {
         console.error(err);
       }
     });
 
-    // Событие: бросок кубика
     socket.on('rollDice', async ({ roomId, dice }, callback) => {
       try {
         const result = rollDice(dice);
@@ -98,14 +92,12 @@ function setupSocket(server) {
 
         io.to(`room_${roomId}`).emit('newMessage', message);
         
-        // Подтверждение клиенту, что бросок успешен
         if (callback) callback({ success: true, message });
       } catch (err) {
         if (callback) callback({ success: false, error: err.message });
       }
     });
 
-    // Событие: отключение
     socket.on('disconnect', async () => {
       console.log(`❌ WebSocket отключен: ${socket.user.username}`);
       if (socket.roomId) {

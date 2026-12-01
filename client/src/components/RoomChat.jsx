@@ -14,7 +14,6 @@ export default function RoomChat({ roomId }) {
   const [text, setText] = useState('');
   const [dice, setDice] = useState('1d20');
   const [sending, setSending] = useState(false);
-  
   const [rollingData, setRollingData] = useState(null);
   
   const socketRef = useRef(null);
@@ -43,8 +42,14 @@ export default function RoomChat({ roomId }) {
     loadHistory();
 
     // 2. Подключаем WebSocket
+    // Если локально, берем URL из .env (http://localhost:3000).
+    // Если в Docker, используем текущий origin (http://localhost).
+    const socketUrl = import.meta.env.VITE_API_URL 
+      ? import.meta.env.VITE_API_URL.replace('/api', '') 
+      : window.location.origin;
+
     const token = localStorage.getItem('token');
-    const socket = io('http://localhost:3000', {
+    const socket = io(socketUrl, {
       auth: { token }
     });
     socketRef.current = socket;
@@ -56,7 +61,6 @@ export default function RoomChat({ roomId }) {
 
     socket.on('newMessage', (msg) => {
       setMessages((prev) => [...prev, msg]);
-      // Если сообщение от другого юзера, убираем анимацию броска (если была)
       if (msg.type === 'roll') setRollingData(null);
     });
 
@@ -89,14 +93,12 @@ export default function RoomChat({ roomId }) {
     const tempId = `temp-${Date.now()}`;
     setRollingData({ id: tempId, dice: dice.trim(), username: user.username });
 
-    // Отправляем через сокет и ждем коллбэк
     socketRef.current.emit('rollDice', { roomId, dice: dice.trim() }, (response) => {
       setSending(false);
       if (!response.success) {
         setRollingData(null);
         setSocketError(response.error);
       } else {
-        // Анимация покрутится 1 секунду и исчезнет (сам результат придет через newMessage)
         setTimeout(() => setRollingData(null), 1000);
       }
     });
@@ -105,7 +107,6 @@ export default function RoomChat({ roomId }) {
   const formatTime = (iso) =>
     new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
-  // ===== Рендер =====
   return (
     <div className="panel">
       <h2>💬 Чат комнаты (Real-time)</h2>
@@ -148,7 +149,6 @@ export default function RoomChat({ roomId }) {
             );
           })}
 
-          {/* Анимация */}
           {rollingData && (
             <div className="chat-message chat-roll rolling-animation">
               <div className="chat-meta">{rollingData.username} · сейчас</div>
