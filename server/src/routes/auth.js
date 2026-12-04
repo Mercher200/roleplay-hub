@@ -1,4 +1,4 @@
-// src/routes/auth.js
+// server/src/routes/auth.js
 const express = require('express');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
@@ -14,21 +14,22 @@ router.post('/register', async (req, res, next) => {
   try {
     const { username, email, password } = req.body;
 
-    if (!username || typeof username !== 'string' || username.trim().length < 3) {
+    if (!username || username.trim().length < 3) {
       throw new HttpError(400, 'username обязателен, минимум 3 символа');
     }
-    if (!email || typeof email !== 'string' || !/^\S+@\S+\.\S+$/.test(email)) {
+    if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
       throw new HttpError(400, 'email обязателен и должен быть валидным');
     }
-    if (!password || typeof password !== 'string' || password.length < 6) {
+    if (!password || password.length < 6) {
       throw new HttpError(400, 'password обязателен, минимум 6 символов');
     }
 
     const trimmedUsername = username.trim();
+    const lowerEmail = email.toLowerCase();
 
     const [byUsername, byEmail] = await Promise.all([
       User.findOne({ where: { username: trimmedUsername } }),
-      User.findOne({ where: { email } }),
+      User.findOne({ where: { email: lowerEmail } }),
     ]);
     if (byUsername) throw new HttpError(409, 'Пользователь с таким username уже существует');
     if (byEmail) throw new HttpError(409, 'Пользователь с таким email уже существует');
@@ -37,42 +38,38 @@ router.post('/register', async (req, res, next) => {
 
     const user = await User.create({
       username: trimmedUsername,
-      email,
+      email: lowerEmail,
       passwordHash,
-      isVerified: true, // email-верификацию включим отдельным этапом
+      isVerified: true,
     });
 
     res.status(201).json({
       id: user.id,
       username: user.username,
       email: user.email,
-      isVerified: user.isVerified,
     });
   } catch (e) { next(e); }
 });
 
-// POST /api/auth/login
+// POST /api/auth/login (Вход по EMAIL)
 router.post('/login', async (req, res, next) => {
   try {
-    const { username, password } = req.body;
-    if (!username || !password) {
-      throw new HttpError(400, 'username и password обязательны');
+    const { email, password } = req.body;
+    if (!email || !password) {
+      throw new HttpError(400, 'Email и пароль обязательны');
     }
 
-    const user = await User.findOne({ where: { username } });
-    if (!user) throw new HttpError(401, 'Неверный username или пароль');
+    const lowerEmail = email.toLowerCase();
+    const user = await User.findOne({ where: { email: lowerEmail } });
+    if (!user) throw new HttpError(401, 'Неверный email или пароль');
 
     const ok = await bcrypt.compare(password, user.passwordHash);
-    if (!ok) throw new HttpError(401, 'Неверный username или пароль');
-
-    if (!user.isVerified) {
-      throw new HttpError(403, 'Аккаунт не подтверждён. Проверьте email.');
-    }
+    if (!ok) throw new HttpError(401, 'Неверный email или пароль');
 
     const token = jwt.sign(
       { id: user.id, username: user.username },
       process.env.JWT_SECRET,
-      { expiresIn: '1h' }
+      { expiresIn: '24h' }
     );
 
     res.json({
@@ -88,7 +85,7 @@ router.post('/login', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// GET /api/auth/profile — данные текущего пользователя (защищённый)
+// GET /api/auth/profile
 router.get('/profile', requireAuth, async (req, res, next) => {
   try {
     const user = await User.findByPk(req.user.id, {
@@ -99,20 +96,13 @@ router.get('/profile', requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// PUT /api/auth/profile — обновить профиль (avatarUrl, bio)
+// PUT /api/auth/profile
 router.put('/profile', requireAuth, async (req, res, next) => {
   try {
     const user = await User.findByPk(req.user.id);
     if (!user) throw new HttpError(404, 'Пользователь не найден');
 
     const { avatarUrl, bio } = req.body;
-    if (avatarUrl !== undefined && avatarUrl !== null && typeof avatarUrl !== 'string') {
-      throw new HttpError(400, 'avatarUrl должен быть строкой или null');
-    }
-    if (bio !== undefined && bio !== null && typeof bio !== 'string') {
-      throw new HttpError(400, 'bio должен быть строкой или null');
-    }
-
     await user.update({
       avatarUrl: avatarUrl !== undefined ? avatarUrl : user.avatarUrl,
       bio: bio !== undefined ? bio : user.bio,

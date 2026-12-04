@@ -1,7 +1,6 @@
 version: '3.8'
 
 services:
-  # ================= БАЗА ДАННЫХ POSTGRESQL =================
   db-postgres:
     image: postgres:15-alpine
     container_name: roleplay_postgres
@@ -17,7 +16,6 @@ services:
       timeout: 5s
       retries: 5
 
-  # ================= БАЗА ДАННЫХ MONGODB =================
   db-mongo:
     image: mongo:6
     container_name: roleplay_mongo
@@ -28,32 +26,24 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-
-  # ================= БЭКЕНД (NODE.JS) =================
   backend:
     build: ./server
     container_name: roleplay_backend
     environment:
       - PORT=3000
-      # Подключаемся к контейнеру postgres по его имени
       - DB_HOST=db-postgres
       - DB_PORT=5432
       - DB_NAME=roleplay_hub
       - DB_USER=roleplay_user
       - DB_PASSWORD=roleplay_pass
       - JWT_SECRET=super_secret_jwt_key
-      # Подключаемся к контейнеру mongo по его имени
       - MONGO_URI=mongodb://db-mongo:27017/roleplay_hub
-    # Ждем, пока обе базы данных запустятся и пройдут healthcheck
     depends_on:
       db-postgres:
         condition: service_healthy
       db-mongo:
         condition: service_healthy
-    # Выполняем миграции, сиды и затем запускаем сервер
     command: sh -c "npx sequelize-cli db:migrate && npx sequelize-cli db:seed:all && node server.js"
-
-  # ================= ФРОНТЕНД (REACT + NGINX) =================
   frontend:
     build: ./client
     container_name: roleplay_frontend
@@ -62,7 +52,6 @@ services:
     depends_on:
       - backend
 
-# Объявляем тома для сохранения данных баз, чтобы они не пропадали при перезапуске
 volumes:
   pgdata:
   mongodata:

@@ -1,4 +1,4 @@
-// src/contexts/AuthContext.jsx
+// client/src/contexts/AuthContext.jsx
 import { createContext, useContext, useEffect, useState } from 'react';
 import { getProfile, login as apiLogin } from '../api';
 
@@ -8,18 +8,18 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // При старте: если есть токен — восстанавливаем сессию
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (!token) { setLoading(false); return; }
+    
     getProfile()
       .then(({ data }) => setUser(data))
       .catch(() => localStorage.removeItem('token'))
       .finally(() => setLoading(false));
   }, []);
 
-  const login = async (username, password) => {
-    const { data } = await apiLogin(username, password);
+  const login = async (email, password) => {
+    const { data } = await apiLogin(email, password);
     localStorage.setItem('token', data.token);
     setUser(data.user);
   };

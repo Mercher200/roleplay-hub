@@ -8,6 +8,7 @@ import {
   updateCharacterStats,
   deleteCharacter as apiDeleteCharacter,
   joinRoom,
+  leaveRoom, // <--- Импортируем функцию выхода
   fetchMessages,
   extractError,
 } from '../api';
@@ -27,9 +28,10 @@ export default function RoomPage({ roomId, onBack }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Состояния для вступления в комнату
+  // Состояния для вступления/выхода
   const [isJoined, setIsJoined] = useState(false);
   const [joining, setJoining] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   // Поиск с debounce
   const [searchInput, setSearchInput] = useState('');
@@ -40,10 +42,9 @@ export default function RoomPage({ roomId, onBack }) {
   const [formError, setFormError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Флаг: пользователь — GM этой комнаты
   const isGM = room && user && room.gameMasterId === user.id;
 
-  // ===== Загрузка комнаты + персонажей + проверка вступления =====
+  // ===== Загрузка комнаты =====
   const loadRoom = async () => {
     setLoading(true);
     setError(null);
@@ -55,14 +56,12 @@ export default function RoomPage({ roomId, onBack }) {
       setRoom(roomRes.data);
       setCharacters(charsRes.data);
 
-      // Проверяем, вступил ли пользователь в комнату (пытаемся получить сообщения)
+      // Проверяем, вступил ли пользователь в комнату
       try {
         await fetchMessages(roomId, { limit: 1 });
         setIsJoined(true);
       } catch (e) {
-        if (e.response?.status === 403) {
-          setIsJoined(false); // 403 = не участник
-        }
+        if (e.response?.status === 403) setIsJoined(false);
       }
     } catch (err) {
       setError(extractError(err));
@@ -76,13 +75,12 @@ export default function RoomPage({ roomId, onBack }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId]);
 
-  // ===== Debounce поиска: 500 мс =====
+  // ===== Поиск =====
   useEffect(() => {
     const t = setTimeout(() => setSearchQuery(searchInput), 500);
     return () => clearTimeout(t);
   }, [searchInput]);
 
-  // ===== Перезапрос персонажей при изменении поиска =====
   const firstSearch = useRef(true);
   useEffect(() => {
     if (firstSearch.current) { firstSearch.current = false; return; }
@@ -91,7 +89,7 @@ export default function RoomPage({ roomId, onBack }) {
       .catch((err) => setError(extractError(err)));
   }, [searchQuery, roomId]);
 
-  // ===== Вступление в комнату =====
+  // ===== Вступление =====
   const handleJoin = async () => {
     setJoining(true);
     setError(null);
@@ -100,7 +98,7 @@ export default function RoomPage({ roomId, onBack }) {
       setIsJoined(true);
     } catch (err) {
       if (err.response?.data?.error === 'Вы уже в этой комнате') {
-        setIsJoined(true); // Если уже вступил, просто скрываем кнопку
+        setIsJoined(true);
       } else {
         setError(extractError(err));
       }
@@ -109,7 +107,24 @@ export default function RoomPage({ roomId, onBack }) {
     }
   };
 
-  // ===== Оптимистичное добавление =====
+  // ===== Выход из комнаты =====
+  const handleLeave = async () => {
+    if (!window.confirm('Вы уверены, что хотите покинуть эту комнату?')) return;
+    
+    setLeaving(true);
+    setError(null);
+    try {
+      await leaveRoom(roomId);
+      setIsJoined(false);
+      onBack(); // Возвращаемся к списку комнат
+    } catch (err) {
+      setError(extractError(err));
+    } finally {
+      setLeaving(false);
+    }
+  };
+
+  // ===== CRUD Персонажей =====
   const onAdd = async (e) => {
     e.preventDefault();
     setFormError(null);
@@ -126,11 +141,9 @@ export default function RoomPage({ roomId, onBack }) {
 
     try {
       const { data: created } = await createCharacter({ ...form, roomId });
-      // Заменяем временный id на реальный
       setCharacters((prev) => prev.map((c) => (c.id === tempId ? created : c)));
       setForm(EMPTY_FORM);
     } catch (err) {
-      // Откат
       setCharacters((prev) => prev.filter((c) => c.id !== tempId));
       setFormError(extractError(err));
     } finally {
@@ -138,7 +151,6 @@ export default function RoomPage({ roomId, onBack }) {
     }
   };
 
-  // ===== Оптимистичное удаление =====
   const onDelete = async (id) => {
     const backup = characters;
     setCharacters((prev) => prev.filter((c) => c.id !== id));
@@ -150,12 +162,9 @@ export default function RoomPage({ roomId, onBack }) {
     }
   };
 
-  // ===== Оптимистичное изменение уровня / HP =====
   const onStatsChange = async (id, patch) => {
     const backup = characters;
-    setCharacters((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, ...patch } : c))
-    );
+    setCharacters((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
     try {
       await updateCharacterStats(id, patch);
     } catch (err) {
@@ -164,7 +173,6 @@ export default function RoomPage({ roomId, onBack }) {
     }
   };
 
-  // ===== Рендер =====
   if (loading) {
     return <div className="panel"><div className="loading">⏳ Загрузка комнаты...</div></div>;
   }
@@ -193,14 +201,24 @@ export default function RoomPage({ roomId, onBack }) {
       <div className="panel">
         <div style={{ whiteSpace: 'pre-wrap', marginBottom: 16 }}>{room.scenario}</div>
         
-        {/* Кнопка вступления / Статус */}
-        {!isJoined ? (
-          <button className="btn" onClick={handleJoin} disabled={joining}>
-            {joining ? 'Вступление...' : '🚪 Вступить в комнату'}
-          </button>
-        ) : (
-          <span style={{ color: 'var(--success)', fontWeight: 'bold' }}>✅ Вы в комнате</span>
-        )}
+        {/* Кнопки управления статусом в комнате */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+          {!isJoined ? (
+            <button className="btn" onClick={handleJoin} disabled={joining}>
+              {joining ? 'Вступление...' : '🚪 Вступить в комнату'}
+            </button>
+          ) : (
+            <>
+              <span style={{ color: 'var(--success)', fontWeight: 'bold' }}>✅ Вы в комнате</span>
+              {/* Игрок может выйти, GM - нет */}
+              {!isGM && (
+                <button className="btn btn-danger" onClick={handleLeave} disabled={leaving}>
+                  {leaving ? 'Выход...' : '🚶 Покинуть комнату'}
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
       {error && (
@@ -210,7 +228,7 @@ export default function RoomPage({ roomId, onBack }) {
         </div>
       )}
 
-      {/* Форма добавления — только GM */}
+      {/* Форма добавления персонажа (только GM) */}
       {isGM && (
         <form className="panel" onSubmit={onAdd}>
           <h2>➕ Добавить персонажа</h2>
@@ -277,25 +295,11 @@ export default function RoomPage({ roomId, onBack }) {
 
                   {isGM && !isTemp && (
                     <div className="controls">
-                      <button className="btn btn-small btn-secondary"
-                        onClick={() => onStatsChange(c.id, { level: Math.max(1, Math.min(20, c.level + 1)) })}>
-                        +Ур
-                      </button>
-                      <button className="btn btn-small btn-secondary"
-                        onClick={() => onStatsChange(c.id, { level: Math.max(1, c.level - 1) })}>
-                        −Ур
-                      </button>
-                      <button className="btn btn-small btn-secondary"
-                        onClick={() => onStatsChange(c.id, { hp: Math.min(c.maxHp, c.hp + 5) })}>
-                        +5 HP
-                      </button>
-                      <button className="btn btn-small btn-secondary"
-                        onClick={() => onStatsChange(c.id, { hp: Math.max(0, c.hp - 5) })}>
-                        −5 HP
-                      </button>
-                      <button className="btn btn-small btn-danger" onClick={() => onDelete(c.id)}>
-                        Удалить
-                      </button>
+                      <button className="btn btn-small btn-secondary" onClick={() => onStatsChange(c.id, { level: Math.max(1, Math.min(20, c.level + 1)) })}>+Ур</button>
+                      <button className="btn btn-small btn-secondary" onClick={() => onStatsChange(c.id, { level: Math.max(1, c.level - 1) })}>−Ур</button>
+                      <button className="btn btn-small btn-secondary" onClick={() => onStatsChange(c.id, { hp: Math.min(c.maxHp, c.hp + 5) })}>+5 HP</button>
+                      <button className="btn btn-small btn-secondary" onClick={() => onStatsChange(c.id, { hp: Math.max(0, c.hp - 5) })}>−5 HP</button>
+                      <button className="btn btn-small btn-danger" onClick={() => onDelete(c.id)}>Удалить</button>
                     </div>
                   )}
                 </div>
@@ -305,7 +309,7 @@ export default function RoomPage({ roomId, onBack }) {
         )}
       </div>
 
-      {/* Чат рендерится ТОЛЬКО если пользователь вступил в комнату и она активна */}
+      {/* Чат рендерится только если вступил и комната активна */}
       {isJoined && room.isActive && <RoomChat roomId={room.id} />}
     </div>
   );

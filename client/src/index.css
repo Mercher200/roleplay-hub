@@ -1,13 +1,17 @@
 /* src/index.css */
 :root {
-  --bg: #1a1a2e;
-  --panel: #16213e;
-  --panel-2: #0f3460;
-  --accent: #e94560;
-  --accent-2: #533483;
-  --text: #eaeaea;
-  --muted: #a0a0b0;
-  --border: #2a2a4a;
+  --accent: #26C6DA;
+  --accent-hover: #00ACC1; 
+  --bg: #0f172a;         /* Самый темный фон (космос) */
+  --panel: #1e293b;      /* Фон панелей */
+  --panel-2: #334155;    /* Фон инпутов и карточек */
+  
+  /* Текст */
+  --text: #f8fafc;       /* Почти белый */
+  --muted: #94a3b8;      /* Серый для второстепенного текста */
+  --border: #475569;     /* Цвет рамок */
+  
+  /* Системные цвета */
   --success: #4ade80;
   --warning: #fbbf24;
   --danger: #f87171;
@@ -76,7 +80,10 @@ h3 { margin: 0; font-size: 18px; }
   transition: opacity 0.15s;
 }
 
-.btn:hover:not(:disabled) { opacity: 0.85; }
+.btn:hover:not(:disabled) { 
+  background: var(--accent-hover);
+  box-shadow: 0 0 10px rgba(38, 198, 218, 0.4); /* Легкое свечение */
+}
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-secondary { background: var(--panel-2); }
 .btn-small { padding: 4px 10px; font-size: 12px; }
