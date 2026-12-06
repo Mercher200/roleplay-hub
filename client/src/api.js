@@ -25,9 +25,13 @@ export const getProfile = () => api.get('/auth/profile');
 
 // ===== Rooms =====
 export const fetchRooms = (params) => api.get('/rooms', { params });
+export const fetchActiveRoom = () => api.get('/rooms/active');
 export const fetchRoom = (id) => api.get(`/rooms/${id}`);
+export const createRoom = (data) => api.post('/rooms', data); 
 export const joinRoom = (id, payload = {}) => api.post(`/rooms/${id}/join`, payload);
 export const leaveRoom = (id) => api.post(`/rooms/${id}/leave`);
+export const deleteRoom = (id) => api.delete(`/rooms/${id}`);         // <--- Добавлено
+export const archiveRoom = (id) => api.patch(`/rooms/${id}/archive`);
 
 // ===== Characters =====
 export const fetchCharacters = (params) => api.get('/characters', { params });

@@ -29,8 +29,13 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  // Новая функция для обновления данных пользователя
+  const updateUser = (newData) => {
+    setUser((prev) => ({ ...prev, ...newData }));
+  };
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

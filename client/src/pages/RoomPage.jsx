@@ -1,14 +1,14 @@
 // client/src/pages/RoomPage.jsx
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import {
+import api, {
   fetchRoom,
   fetchCharacters,
   createCharacter,
   updateCharacterStats,
   deleteCharacter as apiDeleteCharacter,
   joinRoom,
-  leaveRoom, // <--- Импортируем функцию выхода
+  leaveRoom,
   fetchMessages,
   extractError,
 } from '../api';
@@ -28,16 +28,14 @@ export default function RoomPage({ roomId, onBack }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Состояния для вступления/выхода
   const [isJoined, setIsJoined] = useState(false);
   const [joining, setJoining] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [password, setPassword] = useState('');
 
-  // Поиск с debounce
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Форма добавления
   const [form, setForm] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -53,15 +51,27 @@ export default function RoomPage({ roomId, onBack }) {
         fetchRoom(roomId),
         fetchCharacters({ roomId }),
       ]);
-      setRoom(roomRes.data);
+      const roomData = roomRes.data;
+      setRoom(roomData);
       setCharacters(charsRes.data);
 
-      // Проверяем, вступил ли пользователь в комнату
-      try {
-        await fetchMessages(roomId, { limit: 1 });
-        setIsJoined(true);
-      } catch (e) {
-        if (e.response?.status === 403) setIsJoined(false);
+      if (roomData.gameMasterId === user.id) {
+        try {
+          await fetchMessages(roomId, { limit: 1 }); 
+          setIsJoined(true);
+        } catch (e) {
+          if (e.response?.status === 403) {
+            await joinRoom(roomId);
+            setIsJoined(true);
+          }
+        }
+      } else {
+        try {
+          await fetchMessages(roomId, { limit: 1 });
+          setIsJoined(true);
+        } catch (e) {
+          if (e.response?.status === 403) setIsJoined(false);
+        }
       }
     } catch (err) {
       setError(extractError(err));
@@ -90,37 +100,43 @@ export default function RoomPage({ roomId, onBack }) {
   }, [searchQuery, roomId]);
 
   // ===== Вступление =====
-  const handleJoin = async () => {
+  const handleJoin = async (e) => {
+    if (e) e.preventDefault();
     setJoining(true);
     setError(null);
     try {
-      await joinRoom(roomId);
+      await joinRoom(roomId, { password });
       setIsJoined(true);
+      setPassword('');
     } catch (err) {
-      if (err.response?.data?.error === 'Вы уже в этой комнате') {
-        setIsJoined(true);
-      } else {
-        setError(extractError(err));
-      }
+      setError(extractError(err));
     } finally {
       setJoining(false);
     }
   };
 
-  // ===== Выход из комнаты =====
+  // ===== Выход =====
   const handleLeave = async () => {
     if (!window.confirm('Вы уверены, что хотите покинуть эту комнату?')) return;
-    
     setLeaving(true);
-    setError(null);
     try {
       await leaveRoom(roomId);
       setIsJoined(false);
-      onBack(); // Возвращаемся к списку комнат
+      onBack();
     } catch (err) {
       setError(extractError(err));
     } finally {
       setLeaving(false);
+    }
+  };
+
+  // ===== Продление комнаты =====
+  const handleExtend = async (minutes) => {
+    try {
+      const { data } = await api.patch(`/rooms/${roomId}/extend`, { additionalMinutes: minutes });
+      setRoom(data);
+    } catch (err) {
+      alert(extractError(err));
     }
   };
 
@@ -173,62 +189,73 @@ export default function RoomPage({ roomId, onBack }) {
     }
   };
 
-  if (loading) {
-    return <div className="panel"><div className="loading">⏳ Загрузка комнаты...</div></div>;
-  }
+  // ===== РЕНДЕР =====
+  if (loading) return <div className="panel"><div className="loading">⏳ Загрузка комнаты...</div></div>;
 
-  if (error && !room) {
+  if (!isJoined) {
     return (
-      <div className="panel">
-        <div className="error">{error}</div>
-        <button className="btn" onClick={loadRoom}>Повторить</button>
-        <button className="btn btn-secondary" onClick={onBack} style={{ marginLeft: 8 }}>
-          Назад
-        </button>
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
+        <div className="panel" style={{ width: '100%', maxWidth: '400px', textAlign: 'center' }}>
+          <h2 style={{ marginTop: 10 }}>{room.name}</h2>
+          <p className="subtitle" style={{ marginBottom: 20 }}>
+            {room.isPrivate ? '🔒 Закрытая комната' : '🌐 Открытая комната'}
+          </p>
+
+          {error && <div className="error">{error}</div>}
+
+          <form onSubmit={handleJoin} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+            {room.isPrivate && (
+              <input
+                type="password"
+                placeholder="Введите пароль от комнаты"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoFocus
+              />
+            )}
+            <button className="btn" type="submit" disabled={joining} style={{ padding: '12px' }}>
+              {joining ? 'Вход...' : 'Войти в комнату'}
+            </button>
+          </form>
+        </div>
       </div>
     );
   }
 
   return (
     <div>
-      <button className="btn btn-secondary btn-small" onClick={onBack}>← К комнатам</button>
-
-      <h1 style={{ marginTop: 16 }}>{room.name}</h1>
-      <p className="subtitle">
-        GM: {room.gameMaster?.username} · {room.isPrivate ? '🔒 Закрытая' : '🌐 Открытая'}
-      </p>
-
-      <div className="panel">
-        <div style={{ whiteSpace: 'pre-wrap', marginBottom: 16 }}>{room.scenario}</div>
-        
-        {/* Кнопки управления статусом в комнате */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-          {!isJoined ? (
-            <button className="btn" onClick={handleJoin} disabled={joining}>
-              {joining ? 'Вступление...' : '🚪 Вступить в комнату'}
-            </button>
-          ) : (
-            <>
-              <span style={{ color: 'var(--success)', fontWeight: 'bold' }}>✅ Вы в комнате</span>
-              {/* Игрок может выйти, GM - нет */}
-              {!isGM && (
-                <button className="btn btn-danger" onClick={handleLeave} disabled={leaving}>
-                  {leaving ? 'Выход...' : '🚶 Покинуть комнату'}
-                </button>
-              )}
-            </>
-          )}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
+        <div>
+          <h1>{room.name}</h1>
+          <p className="subtitle">
+            GM: {room.gameMaster?.username} · {room.isPrivate ? '🔒 Закрытая' : '🌐 Открытая'}
+            <span style={{ marginLeft: 15, color: 'var(--warning)', fontWeight: 'bold' }}>
+              ⏱ Осталось: {room.remainingMinutes} мин.
+            </span>
+          </p>
         </div>
+        
+        {!isGM && (
+          <button className="btn btn-danger btn-small" onClick={handleLeave} disabled={leaving}>
+            {leaving ? 'Выход...' : '🚶 Покинуть комнату'}
+          </button>
+        )}
       </div>
 
-      {error && (
-        <div className="panel">
-          <div className="error">{error}</div>
-          <button className="btn" onClick={loadRoom}>Повторить</button>
+      {/* Панель продления для ГМа */}
+      {isGM && (
+        <div className="panel" style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'rgba(251, 191, 36, 0.1)', borderColor: 'var(--warning)' }}>
+          <span style={{ color: 'var(--warning)', fontWeight: 'bold' }}>⏳ Продлить время:</span>
+          <button className="btn btn-small btn-warning" onClick={() => handleExtend(15)}>+15 мин</button>
+          <button className="btn btn-small btn-warning" onClick={() => handleExtend(30)}>+30 мин</button>
+          <button className="btn btn-small btn-warning" onClick={() => handleExtend(60)}>+1 час</button>
         </div>
       )}
 
-      {/* Форма добавления персонажа (только GM) */}
+      <div className="panel">
+        <div style={{ whiteSpace: 'pre-wrap' }}>{room.scenario}</div>
+      </div>
+
       {isGM && (
         <form className="panel" onSubmit={onAdd}>
           <h2>➕ Добавить персонажа</h2>
@@ -255,17 +282,15 @@ export default function RoomPage({ roomId, onBack }) {
         </form>
       )}
 
-      {/* Список персонажей */}
       <div className="panel">
         <div className="toolbar">
-          <label>Поиск:</label>
+          <label>Поиск персонажа:</label>
           <input
             placeholder="Имя, раса, класс..."
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             style={{ minWidth: 240 }}
           />
-          {searchInput !== searchQuery && <span style={{ color: 'var(--muted)', fontSize: 12 }}>…</span>}
         </div>
 
         {characters.length === 0 ? (
@@ -296,9 +321,9 @@ export default function RoomPage({ roomId, onBack }) {
                   {isGM && !isTemp && (
                     <div className="controls">
                       <button className="btn btn-small btn-secondary" onClick={() => onStatsChange(c.id, { level: Math.max(1, Math.min(20, c.level + 1)) })}>+Ур</button>
-                      <button className="btn btn-small btn-secondary" onClick={() => onStatsChange(c.id, { level: Math.max(1, c.level - 1) })}>−Ур</button>
+                      <button className="btn btn-small btn-secondary" onClick={() => onStatsChange(c.id, { level: Math.max(1, c.level - 1) })}>-Ур</button>
                       <button className="btn btn-small btn-secondary" onClick={() => onStatsChange(c.id, { hp: Math.min(c.maxHp, c.hp + 5) })}>+5 HP</button>
-                      <button className="btn btn-small btn-secondary" onClick={() => onStatsChange(c.id, { hp: Math.max(0, c.hp - 5) })}>−5 HP</button>
+                      <button className="btn btn-small btn-secondary" onClick={() => onStatsChange(c.id, { hp: Math.max(0, c.hp - 5) })}>-5 HP</button>
                       <button className="btn btn-small btn-danger" onClick={() => onDelete(c.id)}>Удалить</button>
                     </div>
                   )}
@@ -309,8 +334,7 @@ export default function RoomPage({ roomId, onBack }) {
         )}
       </div>
 
-      {/* Чат рендерится только если вступил и комната активна */}
-      {isJoined && room.isActive && <RoomChat roomId={room.id} />}
+      {room.isActive && <RoomChat roomId={room.id} />}
     </div>
   );
 }

@@ -16,6 +16,7 @@ module.exports = (sequelize, DataTypes) => {
     passwordHash: { type: DataTypes.STRING, allowNull: true },
     maxPlayers: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 5 },
     isActive: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+    expiresAt: { type: DataTypes.DATE, allowNull: false },
   }, { sequelize, modelName: 'Room' });
   return Room;
 };

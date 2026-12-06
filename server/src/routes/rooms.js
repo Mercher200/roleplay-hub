@@ -1,7 +1,7 @@
 // server/src/routes/rooms.js
 const express = require('express');
 const bcrypt = require('bcrypt');
-const { Op } = require('sequelize'); // Добавлено для поиска
+const { Op } = require('sequelize');
 const { Room, User, Character, RoomParticipant } = require('../../models');
 const HttpError = require('../utils/HttpError');
 const { validateRoomBody } = require('../middleware/validate');
@@ -11,39 +11,72 @@ const { requireRoomGM } = require('../middleware/roomAccess');
 const router = express.Router();
 const SALT_ROUNDS = 10;
 
+// Хелпер: убирает пароль и ДОБАВЛЯЕТ оставшееся время в минутах (защита от смены времени на клиенте)
 const safeRoom = (room) => {
   const plain = room.toJSON ? room.toJSON() : { ...room };
   delete plain.passwordHash;
+  
+  if (plain.expiresAt) {
+    const diffMs = new Date(plain.expiresAt).getTime() - new Date().getTime();
+    plain.remainingMinutes = Math.max(0, Math.ceil(diffMs / 60000));
+  }
   return plain;
 };
 
-// GET /api/rooms?search=название&includeArchived=true
+// GET /api/rooms — получаем только живые комнаты
 router.get('/', async (req, res, next) => {
   try {
-    const where = req.query.includeArchived === 'true' ? {} : { isActive: true };
+    const where = req.query.includeArchived === 'true' ? {} : { 
+      isActive: true,
+      expiresAt: { [Op.gt]: new Date() } // Показываем только те, у которых время еще не вышло
+    };
 
-    // Логика поиска по названию (регистронезависимый)
     if (req.query.search && typeof req.query.search === 'string') {
       const q = req.query.search.trim();
-      if (q) {
-        where.name = { [Op.iLike]: `%${q}%` };
-      }
+      if (q) where.name = { [Op.iLike]: `%${q}%` };
     }
 
     const rooms = await Room.findAll({
       where,
-      order: [['createdAt', 'DESC']], // Сортировка: сначала новые
+      order: [['createdAt', 'DESC']],
       include: [{ model: User, as: 'gameMaster', attributes: ['id', 'username'] }],
     });
     res.json(rooms.map(safeRoom));
   } catch (e) { next(e); }
 });
 
-// GET /api/rooms/:id
+// GET /api/rooms/active — активная игра пользователя
+router.get('/active', requireAuth, async (req, res, next) => {
+  try {
+    const participant = await RoomParticipant.findOne({
+      where: { userId: req.user.id },
+      include: [{
+        model: Room,
+        as: 'room',
+        where: { 
+          isActive: true,
+          expiresAt: { [Op.gt]: new Date() } 
+        },
+        required: true,
+        include: [{ model: User, as: 'gameMaster', attributes: ['id', 'username'] }]
+      }]
+    });
+
+    if (!participant) return res.json(null);
+    
+    const roomData = safeRoom(participant.room);
+    roomData.myRole = participant.role;
+    roomData.myCharacterId = participant.characterId;
+    res.json(roomData);
+  } catch (e) { next(e); }
+});
+
+// GET /api/rooms/:id — конкретная комната
 router.get('/:id', async (req, res, next) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) throw new HttpError(400, 'ID должен быть числом');
+    
     const room = await Room.findByPk(id, {
       include: [
         { model: User, as: 'gameMaster', attributes: ['id', 'username'] },
@@ -55,17 +88,23 @@ router.get('/:id', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// POST /api/rooms
+// POST /api/rooms — создание комнаты (с указанием времени жизни)
 router.post('/', requireAuth, async (req, res, next) => {
   try {
     validateRoomBody(req.body);
     const { name, scenario, isPrivate = false, maxPlayers = 5, password } = req.body;
+    
+    const duration = Number(req.body.durationMinutes) || 30;
+    if (duration < 10 || duration > 1440) {
+      throw new HttpError(400, 'Время жизни комнаты должно быть от 10 минут до 24 часов (1440 мин)');
+    }
 
     if (isPrivate && (!password || typeof password !== 'string' || password.length < 3)) {
       throw new HttpError(400, 'Для закрытой комнаты нужен пароль (минимум 3 символа)');
     }
 
     const passwordHash = isPrivate ? await bcrypt.hash(password, SALT_ROUNDS) : null;
+    const expiresAt = new Date(Date.now() + duration * 60000);
 
     const room = await Room.create({
       gameMasterId: req.user.id,
@@ -74,12 +113,13 @@ router.post('/', requireAuth, async (req, res, next) => {
       isPrivate: Boolean(isPrivate),
       passwordHash,
       maxPlayers,
+      expiresAt, // Сохраняем время смерти
     });
     res.status(201).json(safeRoom(room));
   } catch (e) { next(e); }
 });
 
-// PUT /api/rooms/:id
+// PUT /api/rooms/:id — обновление комнаты
 router.put('/:id', requireAuth, requireRoomGM, async (req, res, next) => {
   try {
     const room = req.room;
@@ -94,7 +134,29 @@ router.put('/:id', requireAuth, requireRoomGM, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// PATCH /api/rooms/:id/archive
+// PATCH /api/rooms/:id/extend — продление времени
+router.patch('/:id/extend', requireAuth, requireRoomGM, async (req, res, next) => {
+  try {
+    const { additionalMinutes } = req.body;
+    
+    if (![15, 30, 60].includes(additionalMinutes)) {
+      throw new HttpError(400, 'Можно продлить только на 15, 30 или 60 минут');
+    }
+
+    const room = req.room;
+    const maxAllowedTime = new Date(new Date(room.createdAt).getTime() + 24 * 60 * 60000);
+    const newExpiresAt = new Date(new Date(room.expiresAt).getTime() + additionalMinutes * 60000);
+
+    if (newExpiresAt > maxAllowedTime) {
+      throw new HttpError(400, 'Общее время жизни не может превышать 24 часа');
+    }
+
+    await room.update({ expiresAt: newExpiresAt });
+    res.json(safeRoom(room));
+  } catch (e) { next(e); }
+});
+
+// PATCH /api/rooms/:id/archive — архивировать
 router.patch('/:id/archive', requireAuth, requireRoomGM, async (req, res, next) => {
   try {
     await req.room.update({ isActive: false });
@@ -102,7 +164,7 @@ router.patch('/:id/archive', requireAuth, requireRoomGM, async (req, res, next) 
   } catch (e) { next(e); }
 });
 
-// PATCH /api/rooms/:id/reopen
+// PATCH /api/rooms/:id/reopen — открыть снова
 router.patch('/:id/reopen', requireAuth, requireRoomGM, async (req, res, next) => {
   try {
     await req.room.update({ isActive: true });
@@ -110,7 +172,7 @@ router.patch('/:id/reopen', requireAuth, requireRoomGM, async (req, res, next) =
   } catch (e) { next(e); }
 });
 
-// DELETE /api/rooms/:id
+// DELETE /api/rooms/:id — удалить
 router.delete('/:id', requireAuth, requireRoomGM, async (req, res, next) => {
   try {
     const count = await Character.count({ where: { roomId: req.room.id } });
@@ -120,13 +182,18 @@ router.delete('/:id', requireAuth, requireRoomGM, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// POST /api/rooms/:id/join
+// POST /api/rooms/:id/join — вступить
 router.post('/:id/join', requireAuth, async (req, res, next) => {
   try {
     const id = Number(req.params.id);
     const room = await Room.findByPk(id);
     if (!room) throw new HttpError(404, 'Комната не найдена');
-    if (!room.isActive) throw new HttpError(409, 'Комната в архиве, вступление невозможно');
+    if (!room.isActive) throw new HttpError(409, 'Комната в архиве');
+    
+    // Проверка, что время не вышло
+    if (new Date(room.expiresAt) < new Date()) {
+      throw new HttpError(409, 'Время жизни этой комнаты истекло');
+    }
 
     const existing = await RoomParticipant.findOne({
       where: { userId: req.user.id },
@@ -137,14 +204,14 @@ router.post('/:id/join', requireAuth, async (req, res, next) => {
       throw new HttpError(409, 'Вы уже в другой активной комнате. Сначала покиньте её.');
     }
 
-    if (room.isPrivate) {
+    const role = room.gameMasterId === req.user.id ? 'gm' : 'player';
+
+    if (role === 'player' && room.isPrivate) {
       const { password } = req.body;
       if (!password) throw new HttpError(400, 'Для закрытой комнаты требуется пароль');
       const ok = await bcrypt.compare(password, room.passwordHash || '');
       if (!ok) throw new HttpError(403, 'Неверный пароль комнаты');
     }
-
-    const role = room.gameMasterId === req.user.id ? 'gm' : 'player';
 
     if (role === 'player') {
       const playersCount = await RoomParticipant.count({ where: { roomId: id, role: 'player' } });
@@ -168,7 +235,7 @@ router.post('/:id/join', requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// POST /api/rooms/:id/leave
+// POST /api/rooms/:id/leave — покинуть
 router.post('/:id/leave', requireAuth, async (req, res, next) => {
   try {
     const id = Number(req.params.id);
@@ -180,7 +247,7 @@ router.post('/:id/leave', requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// DELETE /api/rooms/:id/participants/:userId
+// DELETE /api/rooms/:id/participants/:userId — кикнуть
 router.delete('/:id/participants/:userId', requireAuth, requireRoomGM, async (req, res, next) => {
   try {
     const userId = Number(req.params.userId);

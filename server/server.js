@@ -2,13 +2,15 @@
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 
+const Message = require('./src/models/mongo/Message');
 const express = require('express');
 const cors = require('cors');
-const http = require('http'); 
+const http = require('http');
+const { Op } = require('sequelize'); // Для Cron
 
-const { sequelize } = require('./models');
+const { sequelize, Room } = require('./models'); // Добавили Room
 const { connectMongo } = require('./src/mongo');
-const { setupSocket } = require('./src/socket'); 
+const { setupSocket } = require('./src/socket');
 
 // Роутеры
 const authRouter = require('./src/routes/auth');
@@ -47,24 +49,55 @@ app.get('/api/health', async (req, res) => {
 
 app.use('/api/auth', authRouter);
 app.use('/api/rooms', roomsRouter);
-app.use('/api/rooms/:id', messagesRouter); // Для /messages и /roll
+app.use('/api/rooms/:id', messagesRouter); 
 app.use('/api/characters', charactersRouter);
 
+// ================= ОБРАБОТКА ОШИБОК =================
 app.use(notFoundHandler);
 app.use(errorHandler);
 
-
+// ================= ЗАПУСК =================
 (async () => {
   try {
+    // 1. Подключаем PostgreSQL
     await sequelize.authenticate();
     console.log('PostgreSQL connected');
 
+    // 2. Подключаем MongoDB
     await connectMongo();
 
-    const server = http.createServer(app);
+    // 3. Фоновая очистка просроченных комнат (Cron)
+        // Фоновая очистка просроченных комнат каждую минуту
+    setInterval(async () => {
+      try {
+        // 1. Находим все просроченные комнаты
+        const expiredRooms = await Room.findAll({
+          where: { expiresAt: { [Op.lt]: new Date() } }
+        });
 
+        if (expiredRooms.length > 0) {
+          const expiredIds = expiredRooms.map(r => r.id);
+
+          // 2. Удаляем все сообщения из MongoDB для этих комнат
+          const mongoResult = await Message.deleteMany({ roomId: { $in: expiredIds } });
+
+          // 3. Удаляем сами комнаты из PostgreSQL (персонажи и участники удалятся каскадно)
+          await Room.destroy({
+            where: { id: { $in: expiredIds } }
+          });
+
+          console.log(`[CRON] Удалено комнат: ${expiredRooms.length}. Сообщений в чатах: ${mongoResult.deletedCount}`);
+        }
+      } catch (err) {
+        console.error('[CRON] Ошибка удаления комнат:', err);
+      }
+    }, 60000); // Проверка каждую минуту
+
+    // 4. Создаем HTTP-сервер и Socket.IO
+    const server = http.createServer(app);
     setupSocket(server);
 
+    // 5. Запускаем сервер
     server.listen(PORT, () => {
       console.log(`RolePlay Hub server running on http://localhost:${PORT}`);
     });

@@ -7,11 +7,9 @@ export default function RoomsPage({ onSelectRoom }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Состояния для поиска
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Функция загрузки (принимает поисковый запрос)
   const loadRooms = async (query = '') => {
     setLoading(true);
     setError(null);
@@ -25,21 +23,17 @@ export default function RoomsPage({ onSelectRoom }) {
     }
   };
 
-  // Первичная загрузка при монтировании (без поиска)
   useEffect(() => {
     loadRooms();
   }, []);
 
-  // Эффект для Debounce (задержка ввода)
   useEffect(() => {
     const timer = setTimeout(() => {
-      // Если введенный текст отличается от того, что мы уже искали
       if (searchInput !== searchQuery) {
         setSearchQuery(searchInput);
         loadRooms(searchInput);
       }
     }, 500);
-
     return () => clearTimeout(timer);
   }, [searchInput, searchQuery]);
 
@@ -48,7 +42,6 @@ export default function RoomsPage({ onSelectRoom }) {
       <h1>🏰 Игровые комнаты</h1>
       <p className="subtitle">Выберите активную сессию или создайте свою</p>
 
-      {/* Панель поиска (сверху экрана) */}
       <div className="panel" style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
         <span style={{ fontSize: '20px' }}>🔍</span>
         <input
@@ -92,22 +85,34 @@ export default function RoomsPage({ onSelectRoom }) {
           ) : (
             <div className="grid">
               {rooms.map((room) => (
-                <div key={room.id} className="card">
+                <div key={room.id} className={`card ${room.isPrivate ? 'private-room' : ''}`}>
+                  
                   <div className="header">
                     <h3>{room.name}</h3>
-                    <span className="level-badge">
-                      {room.isPrivate ? '🔒 Закрытая' : '🌐 Открытая'}
-                    </span>
+                    {room.isPrivate && (
+                      <span className="lock-badge" title="Закрытая комната">🔒</span>
+                    )}
                   </div>
-                  <div className="meta">GM: {room.gameMaster?.username ?? '—'}</div>
-                  <div className="meta">Макс. игроков: {room.maxPlayers}</div>
-                  <div className="meta" style={{ marginTop: 8, color: 'var(--text)' }}>
+                  
+                  <div className="meta" style={{ marginBottom: '6px' }}>GM: {room.gameMaster?.username ?? '—'}</div>
+                  <div className="meta" style={{ marginBottom: '6px' }}>Макс. игроков: {room.maxPlayers}</div>
+                  
+                  <div className="meta" style={{ marginBottom: '6px', color: 'var(--warning)' }}>
+                    ⏱ Осталось: {room.remainingMinutes} мин.
+                  </div>
+                  
+                  <div style={{ flex: 1, marginTop: 4, color: 'var(--text)', fontSize: '14px', lineHeight: '1.4' }}>
                     {room.scenario.slice(0, 100)}
                     {room.scenario.length > 100 ? '…' : ''}
                   </div>
-                  <div className="controls">
-                    <button className="btn" onClick={() => onSelectRoom(room.id)}>
-                      Открыть
+
+                  <div className="controls" style={{ marginTop: 'auto', paddingTop: '12px' }}>
+                    <button 
+                      className={`btn ${room.isPrivate ? 'btn-warning' : ''}`} 
+                      onClick={() => onSelectRoom(room.id)} 
+                      style={{ width: '100%' }}
+                    >
+                      {room.isPrivate ? 'Ввести пароль' : 'Открыть'}
                     </button>
                   </div>
                 </div>
