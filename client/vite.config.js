@@ -1,7 +1,21 @@
-import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
 
-// https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  server: {
+    host: true,
+    proxy: {
+      // Все запросы, начинающиеся с /api, будут перенаправляться на бэкенд
+      '/api': {
+        target: 'http://localhost:3000',
+        changeOrigin: true,
+      },
+      // Прокси для WebSocket (Socket.IO)
+      '/socket.io': {
+        target: 'http://localhost:3000',
+        ws: true,
+      }
+    }
+  }
 })

@@ -40,22 +40,12 @@ export default function ProfilePage() {
           {error && <div className="error">{error}</div>}
           {success && <div style={{ color: 'var(--success)', marginBottom: 16 }}>{success}</div>}
 
-          {/* ВЕРХНИЙ БЛОК: Аватар + Информация */}
           <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: '20px' }}>
-            
-            {/* Большой аватар */}
             <div style={{
-              width: 110, 
-              height: 110, 
-              borderRadius: '50%', 
-              background: 'var(--panel-2)', 
-              border: '3px solid var(--accent)',
-              display: 'flex', 
-              alignItems: 'center', 
-              justifyContent: 'center',
-              fontSize: '40px', 
-              overflow: 'hidden',
-              flexShrink: 0,
+              width: 110, height: 110, borderRadius: '50%', 
+              background: 'var(--panel-2)', border: '3px solid var(--accent)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: '40px', overflow: 'hidden', flexShrink: 0,
               boxShadow: '0 0 15px rgba(38, 198, 218, 0.2)'
             }}>
               {avatarUrl ? (
@@ -65,7 +55,6 @@ export default function ProfilePage() {
               )}
             </div>
 
-            {/* Логин, Email и URL (занимают высоту аватара) */}
             <div style={{ flex: 1, minWidth: '250px', display: 'flex', flexDirection: 'column', gap: '10px', justifyContent: 'center', height: '110px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: '6px' }}>
                 <span style={{ color: 'var(--muted)' }}>Логин:</span>
@@ -87,7 +76,6 @@ export default function ProfilePage() {
             </div>
           </div>
 
-          {/* Блок Био */}
           <div className="form-row" style={{ flexDirection: 'column' }}>
             <label style={{ display: 'block', marginBottom: 8, color: 'var(--muted)' }}>О себе (Био)</label>
             <textarea
@@ -98,7 +86,6 @@ export default function ProfilePage() {
             />
           </div>
 
-          {/* Кнопка сохранения */}
           <div style={{ marginTop: 20, display: 'flex', justifyContent: 'flex-end' }}>
             <button type="submit" className="btn" disabled={saving}>
               {saving ? 'Сохранение...' : 'Сохранить изменения'}

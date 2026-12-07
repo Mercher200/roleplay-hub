@@ -1,32 +1,34 @@
 // client/src/components/RoomChat.jsx
 import { useEffect, useRef, useState } from 'react';
-import { io } from 'socket.io-client';
 import { fetchMessages, extractError } from '../api';
 import { useAuth } from '../contexts/AuthContext';
+import socket from '../socket'; // Импортируем наш единый сокет
 
 export default function RoomChat({ roomId }) {
   const { user } = useAuth();
+  
+  // Состояния для сообщений
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [socketError, setSocketError] = useState(null);
 
+  // Состояния для форм
   const [text, setText] = useState('');
   const [dice, setDice] = useState('1d20');
   const [sending, setSending] = useState(false);
-  const [rollingData, setRollingData] = useState(null);
-  
-  const socketRef = useRef(null);
+  const [rollingData, setRollingData] = useState(null); // Анимация броска
+
   const listRef = useRef(null);
 
-  // Автоскролл вниз
+  // Автоскролл вниз при новых сообщениях или начале броска
   useEffect(() => {
     if (listRef.current) {
       listRef.current.scrollTop = listRef.current.scrollHeight;
     }
   }, [messages.length, rollingData]);
 
-  // ===== Инициализация WebSocket и загрузка истории =====
+  // Инициализация: загрузка истории и подключение к комнате
   useEffect(() => {
     // 1. Загружаем старую историю через REST API
     const loadHistory = async () => {
@@ -41,64 +43,72 @@ export default function RoomChat({ roomId }) {
     };
     loadHistory();
 
-    // 2. Подключаем WebSocket
-    // Если локально, берем URL из .env (http://localhost:3000).
-    // Если в Docker, используем текущий origin (http://localhost).
-    const socketUrl = import.meta.env.VITE_API_URL 
-      ? import.meta.env.VITE_API_URL.replace('/api', '') 
-      : window.location.origin;
+    // 2. Если сокет не подключен (на случай перезагрузки страницы), подключаемся
+    if (!socket.connected) {
+      const token = localStorage.getItem('token');
+      socket.auth = { token };
+      socket.connect();
+    }
 
-    const token = localStorage.getItem('token');
-    const socket = io(socketUrl, {
-      auth: { token }
-    });
-    socketRef.current = socket;
+    // 3. Входим в комнату (подписываемся на события)
+    socket.emit('joinRoom', roomId);
 
-    socket.on('connect', () => {
-      console.log('🟢 WebSocket подключен');
-      socket.emit('joinRoom', roomId); // Входим в комнату
-    });
-
-    socket.on('newMessage', (msg) => {
+    // 4. Обработчики событий от сервера
+    const handleNewMessage = (msg) => {
       setMessages((prev) => [...prev, msg]);
-      if (msg.type === 'roll') setRollingData(null);
-    });
+      // Если пришел результат броска от другого игрока, убираем анимацию ожидания
+      if (msg.type === 'roll') {
+        setRollingData(null);
+      }
+    };
 
-    socket.on('error', (msg) => setSocketError(msg));
-    socket.on('connect_error', (err) => setSocketError(err.message));
+    const handleError = (msg) => setSocketError(msg);
+    const handleConnectError = (err) => setSocketError(err.message);
 
-    // Очистка при размонтировании
+    socket.on('newMessage', handleNewMessage);
+    socket.on('error', handleError);
+    socket.on('connect_error', handleConnectError);
+
+    // 5. Очистка при выходе из компонента (переход в другую комнату или меню)
     return () => {
-      socket.disconnect();
+      socket.off('newMessage', handleNewMessage);
+      socket.off('error', handleError);
+      socket.off('connect_error', handleConnectError);
+      socket.emit('leaveRoom', roomId); // Важно: выходим из комнаты на сервере
     };
   }, [roomId]);
 
-  // ===== Отправка текста =====
+  // Отправка текстового сообщения
   const onSend = (e) => {
     e.preventDefault();
-    if (!text.trim() || !socketRef.current) return;
+    if (!text.trim() || !socket.connected) return;
     
     setSending(true);
-    socketRef.current.emit('chatMessage', { roomId, text });
+    socket.emit('chatMessage', { roomId, text });
     setText('');
     setSending(false);
   };
 
-  // ===== Бросок кубика =====
+  // Бросок кубика с анимацией
   const onRoll = (e) => {
     e.preventDefault();
-    if (!dice.trim() || !socketRef.current) return;
+    if (!dice.trim() || !socket.connected) return;
     
     setSending(true);
+    setSocketError(null);
+
     const tempId = `temp-${Date.now()}`;
     setRollingData({ id: tempId, dice: dice.trim(), username: user.username });
 
-    socketRef.current.emit('rollDice', { roomId, dice: dice.trim() }, (response) => {
+    // Отправляем на сервер и ждем подтверждения (callback)
+    socket.emit('rollDice', { roomId, dice: dice.trim() }, (response) => {
       setSending(false);
       if (!response.success) {
         setRollingData(null);
         setSocketError(response.error);
       } else {
+        // Анимация покрутится 1 секунду и исчезнет, 
+        // так как реальное сообщение уже прилетело через newMessage
         setTimeout(() => setRollingData(null), 1000);
       }
     });
@@ -107,9 +117,11 @@ export default function RoomChat({ roomId }) {
   const formatTime = (iso) =>
     new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
+  // РЕНДЕР
   return (
     <div className="panel">
-      <h2>💬 Чат комнаты (Real-time)</h2>
+      <h2>💬 Чат комнаты</h2>
+      
       {socketError && <div className="error">{socketError}</div>}
       {error && <div className="error">{error}</div>}
 
@@ -122,6 +134,7 @@ export default function RoomChat({ roomId }) {
           )}
           
           {messages.map((m) => {
+            // Сообщение с броском кубика
             if (m.type === 'roll') {
               const r = m.rollResult || { rolls: [], total: 0, dice: '?' };
               return (
@@ -134,6 +147,8 @@ export default function RoomChat({ roomId }) {
                 </div>
               );
             }
+            
+            // Системное сообщение (вход/выход)
             if (m.type === 'system') {
               return (
                 <div key={m._id} className="chat-system">
@@ -141,6 +156,8 @@ export default function RoomChat({ roomId }) {
                 </div>
               );
             }
+            
+            // Обычное текстовое сообщение
             return (
               <div key={m._id} className="chat-message">
                 <div className="chat-meta">{m.username} · {formatTime(m.createdAt)}</div>
@@ -149,6 +166,7 @@ export default function RoomChat({ roomId }) {
             );
           })}
 
+          {/* Анимация процесса броска */}
           {rollingData && (
             <div className="chat-message chat-roll rolling-animation">
               <div className="chat-meta">{rollingData.username} · сейчас</div>
@@ -161,6 +179,7 @@ export default function RoomChat({ roomId }) {
         </div>
       )}
 
+      {/* Форма отправки текста */}
       <form className="chat-form" onSubmit={onSend}>
         <div className="form-row">
           <input
@@ -169,10 +188,13 @@ export default function RoomChat({ roomId }) {
             onChange={(e) => setText(e.target.value)}
             maxLength={1000}
           />
-          <button className="btn" type="submit" disabled={sending || !text.trim()}>Отправить</button>
+          <button className="btn" type="submit" disabled={sending || !text.trim()}>
+            Отправить
+          </button>
         </div>
       </form>
 
+      {/* Форма броска кубика */}
       <form className="chat-form" onSubmit={onRoll}>
         <div className="form-row">
           <input
@@ -181,7 +203,9 @@ export default function RoomChat({ roomId }) {
             onChange={(e) => setDice(e.target.value)}
             style={{ maxWidth: 180 }}
           />
-          <button className="btn btn-secondary" type="submit" disabled={sending}>🎲 Бросить</button>
+          <button className="btn btn-secondary" type="submit" disabled={sending}>
+            🎲 Бросить
+          </button>
         </div>
       </form>
     </div>

@@ -6,6 +6,7 @@ const Message = require('./src/models/mongo/Message');
 const express = require('express');
 const cors = require('cors');
 const http = require('http');
+const { archiveGame } = require('./src/utils/archiveGame');
 const { Op } = require('sequelize'); // Для Cron
 
 const { sequelize, Room } = require('./models'); // Добавили Room
@@ -23,7 +24,12 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 // ================= MIDDLEWARE =================
-app.use(cors({ origin: 'http://localhost:5173' }));
+app.use(cors({
+  origin: (origin, callback) => callback(null, true), // Разрешаем любой origin
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+}));
 app.use(express.json());
 
 // Логгер запросов
@@ -68,30 +74,24 @@ app.use(errorHandler);
 
     // 3. Фоновая очистка просроченных комнат (Cron)
         // Фоновая очистка просроченных комнат каждую минуту
-    setInterval(async () => {
-      try {
-        // 1. Находим все просроченные комнаты
-        const expiredRooms = await Room.findAll({
-          where: { expiresAt: { [Op.lt]: new Date() } }
-        });
+        setInterval(async () => {
+          try {
+            const expiredRooms = await Room.findAll({
+              where: { expiresAt: { [Op.lt]: new Date() } }
+            });
 
-        if (expiredRooms.length > 0) {
-          const expiredIds = expiredRooms.map(r => r.id);
+            for (const room of expiredRooms) {
+              await archiveGame(room.id);
+            }
+            
+            if (expiredRooms.length > 0) {
+              console.log(`[CRON] В архив перенесено комнат: ${expiredRooms.length}`);
+            }
+          } catch (err) {
+            console.error('[CRON] Ошибка архивации комнат:', err);
+          }
+        }, 60000);
 
-          // 2. Удаляем все сообщения из MongoDB для этих комнат
-          const mongoResult = await Message.deleteMany({ roomId: { $in: expiredIds } });
-
-          // 3. Удаляем сами комнаты из PostgreSQL (персонажи и участники удалятся каскадно)
-          await Room.destroy({
-            where: { id: { $in: expiredIds } }
-          });
-
-          console.log(`[CRON] Удалено комнат: ${expiredRooms.length}. Сообщений в чатах: ${mongoResult.deletedCount}`);
-        }
-      } catch (err) {
-        console.error('[CRON] Ошибка удаления комнат:', err);
-      }
-    }, 60000); // Проверка каждую минуту
 
     // 4. Создаем HTTP-сервер и Socket.IO
     const server = http.createServer(app);

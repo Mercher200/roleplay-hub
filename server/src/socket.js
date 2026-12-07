@@ -1,18 +1,22 @@
 // server/src/socket.js
 const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
-const { User, RoomParticipant } = require('../models'); 
-const Message = require('./models/mongo/Message'); 
+const { User, RoomParticipant } = require('../models');
+const Message = require('./models/mongo/Message');
 const { rollDice } = require('./utils/dice');
+
+let ioInstance = null;
 
 function setupSocket(server) {
   const io = new Server(server, {
     cors: {
-      origin: 'http://localhost:5173', 
-      methods: ['GET', 'POST']
+      origin: (origin, callback) => callback(null, true),
+      methods: ['GET', 'POST'],
+      credentials: true
     }
   });
 
+  ioInstance = io; // Сохраняем для экспорта
 
   io.use(async (socket, next) => {
     try {
@@ -23,7 +27,7 @@ function setupSocket(server) {
       const user = await User.findByPk(decoded.id, { attributes: ['id', 'username'] });
       if (!user) return next(new Error('Пользователь не найден'));
 
-      socket.user = user; 
+      socket.user = user;
       next();
     } catch (err) {
       next(new Error('Недействительный токен'));
@@ -33,6 +37,7 @@ function setupSocket(server) {
   io.on('connection', (socket) => {
     console.log(`🔌 WebSocket подключен: ${socket.user.username} (${socket.id})`);
 
+    // Вход в комнату (подписка на события)
     socket.on('joinRoom', async (roomId) => {
       try {
         const participant = await RoomParticipant.findOne({
@@ -59,10 +64,16 @@ function setupSocket(server) {
       }
     });
 
+    // Выход из комнаты (отписка от событий, чтобы не получать сообщения из старой комнаты)
+    socket.on('leaveRoom', (roomId) => {
+      socket.leave(`room_${roomId}`);
+      socket.roomId = null;
+    });
+
+    // Текстовое сообщение
     socket.on('chatMessage', async ({ roomId, text }) => {
       try {
         if (!text.trim()) return;
-
         const message = await Message.create({
           roomId,
           userId: socket.user.id,
@@ -70,17 +81,14 @@ function setupSocket(server) {
           type: 'chat',
           text: text.trim()
         });
-
         io.to(`room_${roomId}`).emit('newMessage', message);
-      } catch (err) {
-        console.error(err);
-      }
+      } catch (err) { console.error(err); }
     });
 
+    // Бросок кубика
     socket.on('rollDice', async ({ roomId, dice }, callback) => {
       try {
         const result = rollDice(dice);
-        
         const message = await Message.create({
           roomId,
           userId: socket.user.id,
@@ -89,15 +97,14 @@ function setupSocket(server) {
           text: '',
           rollResult: result
         });
-
         io.to(`room_${roomId}`).emit('newMessage', message);
-        
         if (callback) callback({ success: true, message });
       } catch (err) {
         if (callback) callback({ success: false, error: err.message });
       }
     });
 
+    // Отключение
     socket.on('disconnect', async () => {
       console.log(`❌ WebSocket отключен: ${socket.user.username}`);
       if (socket.roomId) {
@@ -110,9 +117,7 @@ function setupSocket(server) {
             text: `${socket.user.username} покинул игру`
           });
           socket.to(`room_${socket.roomId}`).emit('newMessage', sysMsg);
-        } catch (err) {
-          console.error(err);
-        }
+        } catch (err) { console.error(err); }
       }
     });
   });
@@ -120,4 +125,8 @@ function setupSocket(server) {
   return io;
 }
 
-module.exports = { setupSocket };
+function getIo() {
+  return ioInstance;
+}
+
+module.exports = { setupSocket, getIo };
