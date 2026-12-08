@@ -12,45 +12,35 @@ export default function RoomChat({ roomId, canRollDice = true, onGameRoll }) {
   const [socketError, setSocketError] = useState(null);
 
   const [text, setText] = useState('');
-  const [dice, setDice] = useState('1d20');
+  // Стейты для кубиков
+  const [diceCount, setDiceCount] = useState(1);
+  const [diceType, setDiceType] = useState(20);
+
   const [sending, setSending] = useState(false);
   const [rollingData, setRollingData] = useState(null);
 
   const listRef = useRef(null);
 
-  // Автоскролл вниз при новых сообщениях или начале анимации
   useEffect(() => {
-    if (listRef.current) {
-      listRef.current.scrollTop = listRef.current.scrollHeight;
-    }
+    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
   }, [messages.length, rollingData]);
 
-  // Инициализация: загрузка истории и подписка на сокет
   useEffect(() => {
     const loadHistory = async () => {
       try {
         const { data } = await fetchMessages(roomId, { limit: 100 });
         setMessages(data);
-      } catch (err) {
-        setError(extractError(err));
-      } finally {
-        setLoading(false);
-      }
+      } catch (err) { setError(extractError(err)); } 
+      finally { setLoading(false); }
     };
     loadHistory();
 
-    // Убеждаемся, что мы подключены к комнате в сокете
-    if (!socket.connected) {
-      socket.auth = { token: localStorage.getItem('token') };
-      socket.connect();
-    }
-    socket.emit('joinRoom', roomId);
+    if (socket.connected) socket.emit('joinRoom', roomId);
 
     const handleNewMessage = (msg) => {
       setMessages((prev) => [...prev, msg]);
       if (msg.type === 'roll') setRollingData(null);
     };
-
     socket.on('newMessage', handleNewMessage);
 
     return () => {
@@ -58,40 +48,32 @@ export default function RoomChat({ roomId, canRollDice = true, onGameRoll }) {
     };
   }, [roomId]);
 
-  // Отправка текста
   const onSend = (e) => {
     e.preventDefault();
     if (!text.trim() || !socket.connected) return;
-    
     setSending(true);
     socket.emit('chatMessage', { roomId, text });
     setText('');
     setSending(false);
   };
 
-  // Бросок кубика
   const onRoll = (e) => {
     e.preventDefault();
-    if (!dice.trim() || !socket.connected) return;
-    if (!canRollDice) return alert('Сейчас бросать кубик нельзя. Дождитесь своей очереди или запроса от ГМа.');
+    if (!socket.connected) return;
+    if (!canRollDice) return alert('Сейчас нельзя бросать кубик!');
 
+    const diceString = `${diceCount}d${diceType}`;
     setSending(true);
-    setSocketError(null);
-    
     const tempId = `temp-${Date.now()}`;
-    setRollingData({ id: tempId, dice: dice.trim(), username: user.username });
+    setRollingData({ id: tempId, dice: diceString, username: user.username });
 
-    // Отправляем через сокет и ждем ответ (callback)
-    socket.emit('rollDice', { roomId, dice: dice.trim() }, (response) => {
+    socket.emit('rollDice', { roomId, dice: diceString }, (response) => {
       setSending(false);
       if (!response.success) {
         setRollingData(null);
         setSocketError(response.error);
       } else {
-        // Анимация крутится 1 секунду, потом исчезает
         setTimeout(() => setRollingData(null), 1000);
-        
-        // Если это бросок для подтверждения хода (передана функция), вызываем её
         if (onGameRoll && response.message.rollResult) {
           onGameRoll(response.message.rollResult);
         }
@@ -99,13 +81,11 @@ export default function RoomChat({ roomId, canRollDice = true, onGameRoll }) {
     });
   };
 
-  const formatTime = (iso) =>
-    new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  const formatTime = (iso) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
   return (
     <div className="panel">
       <h2>💬 Чат комнаты</h2>
-      
       {socketError && <div className="error">{socketError}</div>}
       {error && <div className="error">{error}</div>}
 
@@ -113,9 +93,7 @@ export default function RoomChat({ roomId, canRollDice = true, onGameRoll }) {
         <div className="loading">⏳ Загрузка сообщений...</div>
       ) : (
         <div className="chat-list" ref={listRef}>
-          {messages.length === 0 && !rollingData && (
-            <div className="empty">Сообщений пока нет. Начните первым!</div>
-          )}
+          {messages.length === 0 && !rollingData && <div className="empty">Сообщений нет</div>}
           
           {messages.map((m) => {
             if (m.type === 'roll') {
@@ -123,19 +101,12 @@ export default function RoomChat({ roomId, canRollDice = true, onGameRoll }) {
               return (
                 <div key={m._id} className="chat-message chat-roll">
                   <div className="chat-meta">{m.username} · {formatTime(m.createdAt)}</div>
-                  <div>
-                    🎲 <b>{m.username}</b> бросил <code>{r.dice}</code>: [{r.rolls.join(', ')}]
-                    {r.modifier !== 0 && ` ${r.modifier > 0 ? '+' : ''}${r.modifier}`} = <b>{r.total}</b>
-                  </div>
+                  <div>🎲 <b>{m.username}</b> бросил <code>{r.dice}</code>: [{r.rolls.join(', ')}] {r.modifier !== 0 && ` ${r.modifier > 0 ? '+' : ''}${r.modifier}`} = <b>{r.total}</b></div>
                 </div>
               );
             }
             if (m.type === 'system') {
-              return (
-                <div key={m._id} className="chat-system">
-                  {m.text} · {formatTime(m.createdAt)}
-                </div>
-              );
+              return <div key={m._id} className="chat-system">{m.text} · {formatTime(m.createdAt)}</div>;
             }
             return (
               <div key={m._id} className="chat-message">
@@ -145,49 +116,47 @@ export default function RoomChat({ roomId, canRollDice = true, onGameRoll }) {
             );
           })}
 
-          {/* Анимация броска */}
           {rollingData && (
             <div className="chat-message chat-roll rolling-animation">
               <div className="chat-meta">{rollingData.username} · сейчас</div>
-              <div>
-                🎲 <b>{rollingData.username}</b> бросает <code>{rollingData.dice}</code>...
-                <span className="dice-icon">🎲</span>
-              </div>
+              <div>🎲 <b>{rollingData.username}</b> бросает <code>{rollingData.dice}</code>...<span className="dice-icon">🎲</span></div>
             </div>
           )}
         </div>
       )}
 
-      {/* Форма отправки текста */}
-      <form className="chat-form" onSubmit={onSend}>
+      <form className="chat-form" onSubmit={onSend} style={{ marginBottom: 10 }}>
         <div className="form-row">
-          <input
-            placeholder="Сообщение..."
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            maxLength={1000}
-          />
-          <button className="btn" type="submit" disabled={sending || !text.trim()}>
-            Отправить
-          </button>
+          <input placeholder="Сообщение..." value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} />
+          <button className="btn" type="submit" disabled={sending || !text.trim()}>Отправить</button>
         </div>
       </form>
 
-      {/* Форма броска кубика */}
       <form className="chat-form" onSubmit={onRoll}>
-        <div className="form-row">
-          <input
-            placeholder="2d6+3, d20"
-            value={dice}
-            onChange={(e) => setDice(e.target.value)}
-            style={{ maxWidth: 180 }}
-            disabled={!canRollDice}
-          />
+        <div className="form-row" style={{ alignItems: 'center' }}>
+          {/* ВЫБОР КОЛИЧЕСТВА КУБИКОВ */}
+          <select 
+            value={diceCount} 
+            onChange={(e) => setDiceCount(Number(e.target.value))}
+            style={{ maxWidth: 80 }}
+          >
+            {[1,2,3,4,5,6,7,8,9,10].map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+
+          {/* ВЫБОР ТИПА КУБИКА */}
+          <select 
+            value={diceType} 
+            onChange={(e) => setDiceType(Number(e.target.value))}
+            style={{ maxWidth: 100 }}
+          >
+            {[4,6,8,10,12,20,100].map(n => <option key={n} value={n}>d{n}</option>)}
+          </select>
+
           <button 
-            // Добавляем класс перечеркивания, если бросать нельзя
             className={`btn btn-secondary ${!canRollDice ? 'crossed-out' : ''}`} 
             type="submit" 
             disabled={sending || !canRollDice}
+            style={{ flex: 1 }}
           >
             🎲 Бросить
           </button>
