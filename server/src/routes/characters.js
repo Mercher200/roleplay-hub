@@ -5,6 +5,7 @@ const { Character, Room } = require('../../models');
 const HttpError = require('../utils/HttpError');
 const { validateCharacterBody } = require('../middleware/validate');
 const { requireAuth } = require('../middleware/auth');
+const { getIo } = require('../socket');
 
 const router = express.Router();
 const MAX_CHARACTERS_PER_ROOM = 5;
@@ -89,12 +90,14 @@ router.post('/', requireAuth, async (req, res, next) => {
       class: req.body.class,
       level: req.body.level ?? 1,
       hp: req.body.hp,
-      maxHp: req.body.maxHp,
+      maxHp: 10000,
       strength: req.body.strength ?? 10,
       dexterity: req.body.dexterity ?? 10,
       intelligence: req.body.intelligence ?? 10,
       description: req.body.description ?? '',
     });
+    const io = getIo();
+    if (io) io.to(`room_${roomId}`).emit('characterCreated', ch);
     res.status(201).json(ch);
   } catch (e) { next(e); }
 });
@@ -117,6 +120,8 @@ router.put('/:id', requireAuth, async (req, res, next) => {
       intelligence: req.body.intelligence ?? ch.intelligence,
       description: req.body.description ?? ch.description,
     });
+    const io = getIo();
+    if (io) io.to(`room_${ch.roomId}`).emit('characterUpdated', ch);
     res.json(ch);
   } catch (e) { next(e); }
 });
@@ -143,6 +148,8 @@ router.patch('/:id/stats', requireAuth, async (req, res, next) => {
       level: req.body.level ?? ch.level,
       hp: req.body.hp ?? ch.hp,
     });
+    const io = getIo();
+    if (io) io.to(`room_${ch.roomId}`).emit('characterUpdated', ch);
     res.json(ch);
   } catch (e) { next(e); }
 });
@@ -152,6 +159,10 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
   try {
     const { ch } = await loadCharacterForGM(req);
     await ch.destroy();
+    const roomId = ch.roomId;
+    await ch.destroy();
+    const io = getIo();
+    if (io) io.to(`room_${roomId}`).emit('characterDeleted', { id, roomId });
     res.status(204).send();
   } catch (e) { next(e); }
 });

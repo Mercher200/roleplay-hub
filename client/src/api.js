@@ -32,6 +32,7 @@ export const joinRoom = (id, payload = {}) => api.post(`/rooms/${id}/join`, payl
 export const leaveRoom = (id) => api.post(`/rooms/${id}/leave`);
 export const deleteRoom = (id) => api.delete(`/rooms/${id}`);         // <--- Добавлено
 export const archiveRoom = (id) => api.patch(`/rooms/${id}/archive`);
+export const assignCharacter = (roomId, characterId) => api.patch(`/rooms/${roomId}/assign-character`, { characterId });
 
 // ===== Characters =====
 export const fetchCharacters = (params) => api.get('/characters', { params });

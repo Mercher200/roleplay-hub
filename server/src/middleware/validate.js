@@ -29,14 +29,26 @@ function validateCharacterBody(body) {
   }
   if (!body.race || typeof body.race !== 'string') errors.push('Поле "race" обязательно');
   if (!body.class || typeof body.class !== 'string') errors.push('Поле "class" обязательно');
+  
   if (!Number.isInteger(body.hp) || body.hp < 0) errors.push('Поле "hp" должно быть целым неотрицательным');
   if (!Number.isInteger(body.maxHp) || body.maxHp < 1) errors.push('Поле "maxHp" должно быть целым положительным');
   if (body.hp > body.maxHp) errors.push('Поле "hp" не может превышать "maxHp"');
-  for (const f of INT_FIELDS) {
-    if (body[f] !== undefined && (!Number.isInteger(body[f]) || body[f] < 0)) {
-      errors.push(`Поле "${f}" должно быть целым неотрицательным`);
+  
+  if (body.level !== undefined && (!Number.isInteger(body.level) || body.level < 1)) {
+    errors.push('Поле "level" должно быть целым положительным');
+  }
+
+  const stats = ['strength', 'dexterity', 'intelligence'];
+  for (const f of stats) {
+    if (body[f] !== undefined) {
+      if (!Number.isInteger(body[f])) {
+        errors.push(`Поле "${f}" должно быть целым числом`);
+      } else if (body[f] < -10000 || body[f] > 10000) {
+        errors.push(`Поле "${f}" должно быть в пределах от -10000 до 10000`);
+      }
     }
   }
+
   if (errors.length) throw new HttpError(400, 'Некорректные данные персонажа', errors);
 }
 

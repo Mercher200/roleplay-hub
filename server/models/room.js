@@ -17,6 +17,8 @@ module.exports = (sequelize, DataTypes) => {
     maxPlayers: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 5 },
     isActive: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
     expiresAt: { type: DataTypes.DATE, allowNull: false },
+    mapImageUrl: DataTypes.TEXT, gridCols: DataTypes.INTEGER, gridRows: DataTypes.INTEGER, keyPoints: DataTypes.JSONB,
+    gameState: DataTypes.JSONB,
   }, { sequelize, modelName: 'Room' });
   return Room;
 };

@@ -51,14 +51,13 @@ h3 { margin: 0; font-size: clamp(16px, 3vw, 18px); }
 /* ===== Основной контент ===== */
 /* На мобильных отступ 10px, на ПК (от 768px) - 20px */
 .main-content {
-  padding: 10px;
-  flex: 1;
+  padding: 10px 10px 20px 10px; 
   width: 100%;
 }
 
 @media (min-width: 768px) {
   .main-content {
-    padding: 20px;
+    padding: 0 10px 10px 10px; 
   }
 }
 
@@ -67,14 +66,14 @@ h3 { margin: 0; font-size: clamp(16px, 3vw, 18px); }
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 16px; /* Меньше паддинг на мобилках */
-  margin-bottom: 16px;
+  padding: 16px;
+  margin-bottom: 10px; 
 }
 
 @media (min-width: 768px) {
   .panel {
     padding: 20px;
-    margin-bottom: 20px;
+    margin-bottom: 10px; 
   }
 }
 
@@ -302,13 +301,13 @@ h3 { margin: 0; font-size: clamp(16px, 3vw, 18px); }
 
 /* ===== Чат ===== */
 .chat-list {
-  height: 50vh; /* Адаптивная высота на телефонах */
-  max-height: 400px;
+  height: 400px; 
+  max-height: 60vh; 
   overflow-y: auto;
   background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 10px;
+  padding: 12px;
   margin-bottom: 12px;
   display: flex;
   flex-direction: column;
@@ -539,12 +538,12 @@ textarea:focus {
 .modal-overlay {
   position: fixed;
   top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgba(0, 0, 0, 0.75); /* Чуть темнее фон */
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
-  padding: 10px; /* Отступы для мобильных */
+  padding: 20px;
   animation: fadeIn 0.2s ease-out;
 }
 
@@ -553,43 +552,49 @@ textarea:focus {
   border: 1px solid var(--border);
   border-radius: 12px;
   width: 100%;
-  max-width: 500px;
-  box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+  max-width: 800px; /* Сделали широким */
+  min-height: 600px; /* Сделали высоким, чтобы шаги не прыгали */
+  box-shadow: 0 20px 40px rgba(0,0,0,0.6);
   display: flex;
   flex-direction: column;
-  max-height: 90vh; /* Чтобы окно не вылезало за экран */
-  overflow-y: auto;
+  max-height: 95vh; 
 }
 
 .modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 16px;
+  padding: 20px 30px;
   border-bottom: 1px solid var(--border);
 }
 
-.modal-header h2 { margin: 0; font-size: 18px; }
+.modal-header h2 { margin: 0; font-size: 22px; }
 
 .modal-close {
   background: none;
   border: none;
   color: var(--muted);
-  font-size: 28px;
+  font-size: 32px;
   cursor: pointer;
   line-height: 1;
 }
 
 .modal-close:hover { color: var(--danger); }
 
-.modal-body { padding: 16px; }
+/* Само тело окна (контент) */
+.modal-body { 
+  padding: 30px; 
+  flex: 1; /* Растягиваем на всю доступную высоту */
+  display: flex;
+  flex-direction: column;
+}
 
 .modal-footer {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
-  margin-top: 20px;
-  padding-top: 16px;
+  gap: 15px;
+  margin-top: auto; /* Прижимаем кнопки к низу */
+  padding-top: 20px;
   border-top: 1px solid var(--border);
 }
 
@@ -648,4 +653,112 @@ input[type="checkbox"] {
 .btn-warning:hover:not(:disabled) {
   background: #fcd34d; /* Чуть светлее при наведении */
   box-shadow: 0 0 10px rgba(251, 191, 36, 0.4);
+}
+
+/* ===== Улучшенные модальные окна и слайдеры ===== */
+.modal-wide {
+  max-width: 800px !important; /* Широкое окно для шага с персонажами */
+}
+
+.required-star {
+  color: var(--danger);
+  margin-left: 4px;
+  font-weight: bold;
+}
+
+.input-label {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 6px;
+  margin-top: 10px;
+}
+
+/* Стилизация ползунков (range) */
+input[type="range"] {
+  -webkit-appearance: none;
+  width: 100%;
+  background: transparent;
+  margin: 8px 0;
+}
+input[type="range"]:focus {
+  outline: none;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 6px;
+  cursor: pointer;
+  background: var(--panel-2);
+  border-radius: 3px;
+  border: 1px solid var(--border);
+}
+input[type="range"]::-webkit-slider-thumb {
+  height: 18px;
+  width: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: pointer;
+  -webkit-appearance: none;
+  margin-top: -7px; /* Центрирование */
+  box-shadow: 0 0 8px rgba(38, 198, 218, 0.6);
+  transition: transform 0.1s;
+}
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.2);
+}
+
+/* Блок со слайдером */
+.slider-block {
+  background: rgba(0,0,0,0.2);
+  padding: 10px;
+  border-radius: 6px;
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+}
+.slider-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+/* Подсказка по статам */
+.stats-help-box {
+  background: rgba(38, 198, 218, 0.1);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 12px;
+  font-size: 13px;
+  color: var(--text);
+  margin-bottom: 15px;
+  animation: fadeIn 0.3s ease-out;
+}
+.stats-help-box ul {
+  margin: 8px 0 0 0;
+  padding-left: 20px;
+}
+.stats-help-box li {
+  margin-bottom: 4px;
+}
+
+/* client/src/index.css */
+
+/* ... */
+
+/* Перечеркнутая кнопка (когда кубик недоступен) */
+.crossed-out {
+  position: relative;
+  opacity: 0.5;
+  cursor: not-allowed !important;
+}
+.crossed-out::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 10%;
+  right: 10%;
+  height: 2px;
+  background-color: var(--danger);
+  transform: rotate(-15deg);
 }
