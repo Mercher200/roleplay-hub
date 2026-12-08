@@ -19,6 +19,11 @@ module.exports = (sequelize, DataTypes) => {
     intelligence: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 10 },
     description: DataTypes.TEXT,
     isNpc: DataTypes.BOOLEAN, posX: DataTypes.INTEGER, posY: DataTypes.INTEGER,
+    avatarUrl: DataTypes.TEXT,
+    initialHp: DataTypes.INTEGER,
+    initialStrength: DataTypes.INTEGER,
+    initialDexterity: DataTypes.INTEGER,
+    initialIntelligence: DataTypes.INTEGER,
   }, { sequelize, modelName: 'Character' });
   return Character;
 };

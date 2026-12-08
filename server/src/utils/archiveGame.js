@@ -1,49 +1,70 @@
 // server/src/utils/archiveGame.js
-const { Room, RoomParticipant, User, GameHistory } = require('../../models');
+const { Room, RoomParticipant, User, GameHistory, Character } = require('../../models');
 const Message = require('../models/mongo/Message');
 const { getIo } = require('../socket');
 
 async function archiveGame(roomId) {
-  // 1. Находим комнату с её создателем
   const room = await Room.findByPk(roomId, {
     include: [{ model: User, as: 'gameMaster', attributes: ['username'] }]
   });
   if (!room) return;
 
-  // 2. Получаем всех участников
   const participants = await RoomParticipant.findAll({
     where: { roomId },
     include: [{ model: User, as: 'user', attributes: ['id', 'username'] }]
   });
 
-  // 3. Формируем массив для JSONB
   const participantsData = participants.map(p => ({
     userId: p.userId,
     username: p.user ? p.user.username : 'Unknown',
     role: p.role
   }));
 
-  // 4. Сохраняем снимок игры в историю
-  await GameHistory.create({
+  // Собираем статистику персонажей
+  const characters = await Character.findAll({ where: { roomId } });
+  const stats = characters.map(c => {
+    const owner = participants.find(p => p.characterId === c.id);
+    return {
+      name: c.name,
+      owner: owner?.user?.username || 'НПС',
+      isNpc: c.isNpc,
+      hp: c.hp,
+      initialHp: c.initialHp,
+      level: c.level,
+      strength: c.strength,
+      initialStrength: c.initialStrength,
+      dexterity: c.dexterity,
+      initialDexterity: c.initialDexterity,
+      intelligence: c.intelligence,
+      initialIntelligence: c.initialIntelligence,
+      movesCount: c.movesCount || 0
+    };
+  });
+
+
+  // Сохраняем историю
+  const historyRecord = await GameHistory.create({
     originalRoomId: room.id,
     name: room.name,
     scenario: room.scenario,
     gmUsername: room.gameMaster ? room.gameMaster.username : 'Unknown',
     participants: participantsData,
+    stats: stats, // <--- Сохраняем стату
     finishedAt: new Date()
   });
 
-  // 5. Удаляем сообщения из MongoDB
   await Message.deleteMany({ roomId: room.id });
-
-  // 6. Удаляем саму комнату из PostgreSQL (участники и персонажи удалятся каскадно)
   await room.destroy();
-  
+
   const io = getIo();
   if (io) {
-    io.emit('roomDeleted', roomId);
+    // Сначала отправляем итоги игры, чтобы открылся экран
+    io.emit('gameEnded', { roomId, historyId: historyRecord.id, stats });
+    // Чуть позже удаляем комнату из списка у всех
+    setTimeout(() => {
+      io.emit('roomDeleted', roomId);
+    }, 1000);
   }
-
 }
 
 module.exports = { archiveGame };

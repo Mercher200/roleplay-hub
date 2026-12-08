@@ -353,25 +353,6 @@ h3 { margin: 0; font-size: clamp(16px, 3vw, 18px); }
 .chat-form .form-row { margin-bottom: 0; }
 
 /* ===== Анимация броска кубика ===== */
-@keyframes shake {
-  0% { transform: translate(1px, 1px) rotate(0deg); }
-  10% { transform: translate(-1px, -2px) rotate(-1deg); }
-  20% { transform: translate(-3px, 0px) rotate(1deg); }
-  30% { transform: translate(3px, 2px) rotate(0deg); }
-  40% { transform: translate(1px, -1px) rotate(1deg); }
-  50% { transform: translate(-1px, 2px) rotate(-1deg); }
-  60% { transform: translate(-3px, 1px) rotate(0deg); }
-  70% { transform: translate(3px, 1px) rotate(-1deg); }
-  80% { transform: translate(-1px, -1px) rotate(1deg); }
-  90% { transform: translate(1px, 2px) rotate(0deg); }
-  100% { transform: translate(1px, -2px) rotate(-1deg); }
-}
-
-.btn-secondary:disabled {
-  animation: shake 0.5s infinite;
-  background-color: var(--accent-2);
-  color: white;
-}
 
 .rolling-animation {
   border-left: 3px solid var(--accent);
@@ -740,25 +721,4 @@ input[type="range"]::-webkit-slider-thumb:hover {
 }
 .stats-help-box li {
   margin-bottom: 4px;
-}
-
-/* client/src/index.css */
-
-/* ... */
-
-/* Перечеркнутая кнопка (когда кубик недоступен) */
-.crossed-out {
-  position: relative;
-  opacity: 0.5;
-  cursor: not-allowed !important;
-}
-.crossed-out::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 10%;
-  right: 10%;
-  height: 2px;
-  background-color: var(--danger);
-  transform: rotate(-15deg);
 }

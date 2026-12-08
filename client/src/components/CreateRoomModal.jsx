@@ -4,7 +4,7 @@ import { createRoom, extractError } from '../api';
 
 const EMPTY_CHAR = {
   name: '', race: '', class: '', description: '',
-  level: 1, hp: 10, strength: 10, dexterity: 10, intelligence: 10, isNpc: false
+  level: 1, hp: 10, strength: 10, dexterity: 10, intelligence: 10, isNpc: false, avatarUrl: ''
 };
 
 export default function CreateRoomModal({ onClose, onCreated }) {
@@ -72,20 +72,22 @@ export default function CreateRoomModal({ onClose, onCreated }) {
   };
 
   // Финальная отправка на сервер
-  const handleSubmit = async () => {
-    setError(null);
-    if (characters.length === 0) return setError('Нет персонажей');
-    setSubmitting(true);
-    try {
-      const { data } = await createRoom({ ...roomData, characters });
-      onCreated(data.id);
-    } catch (err) {
-      setError(extractError(err));
-      setStep(1); // Если ошибка сервера, возвращаем на 1 шаг
-    } finally {
-      setSubmitting(false);
-    }
-  };
+    const handleSubmit = async () => {
+        setError(null);
+        if (characters.length === 0) return setError('Нет персонажей');
+
+        const unplaced = characters.filter(c => c.posX === null || c.posY === null);
+        if (unplaced.length > 0) {
+        return setError(`Расставьте на карте всех персонажей. Осталось: ${unplaced.map(c => c.name).join(', ')}`);
+        }
+
+        setSubmitting(true);
+        try {
+        const { data } = await createRoom({ ...roomData, characters });
+        onCreated(data.id);
+        } catch (err) { setError(extractError(err)); setStep(1); }
+        finally { setSubmitting(false); }
+    };
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -187,16 +189,22 @@ export default function CreateRoomModal({ onClose, onCreated }) {
                 {charError && <div className="error">{charError}</div>}
                 
                 {characters.length > 0 && (
-                  <div style={{ marginBottom: 15 }}>
-                    <b style={{ color: 'var(--muted)' }}>Добавленные:</b>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: 8 }}>
-                      {characters.map(c => (
-                        <div key={c.tempId} style={{ background: c.isNpc ? 'var(--warning)' : 'var(--accent)', color: '#000', padding: '6px 12px', borderRadius: '4px', fontSize: '13px', fontWeight: 'bold' }}>
-                          {c.name} {c.isNpc ? '(NPC)' : '(Герой)'}
+                    <div style={{ display: 'flex', gap: '15px', marginBottom: 15 }}>
+                        {/* Колонка Героев */}
+                        <div style={{ flex: 1, background: 'rgba(38, 198, 218, 0.05)', padding: 10, borderRadius: 8, border: '1px solid var(--accent)' }}>
+                        <b style={{ color: 'var(--accent)', fontSize: '13px', display: 'block', marginBottom: 5 }}>⚔️ Герои игроков</b>
+                        {characters.filter(c => !c.isNpc).length === 0 ? <span style={{fontSize: 12, color: 'var(--muted)'}}>Нет героев</span> : characters.filter(c => !c.isNpc).map(c => (
+                            <div key={c.tempId} style={{ fontSize: '13px', marginBottom: 4 }}>{c.name} <button onClick={() => removeChar(c.tempId)} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer' }}>×</button></div>
+                        ))}
                         </div>
-                      ))}
+                        {/* Колонка Монстров */}
+                        <div style={{ flex: 1, background: 'rgba(251, 191, 36, 0.05)', padding: 10, borderRadius: 8, border: '1px solid var(--warning)' }}>
+                        <b style={{ color: 'var(--warning)', fontSize: '13px', display: 'block', marginBottom: 5 }}>👹 Монстры (ГМ)</b>
+                        {characters.filter(c => c.isNpc).length === 0 ? <span style={{fontSize: 12, color: 'var(--muted)'}}>Нет монстров</span> : characters.filter(c => c.isNpc).map(c => (
+                            <div key={c.tempId} style={{ fontSize: '13px', marginBottom: 4 }}>{c.name} <button onClick={() => removeChar(c.tempId)} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer' }}>×</button></div>
+                        ))}
+                        </div>
                     </div>
-                  </div>
                 )}
 
                 <div style={{ background: 'rgba(0,0,0,0.2)', padding: 15, borderRadius: 8 }}>
@@ -207,6 +215,14 @@ export default function CreateRoomModal({ onClose, onCreated }) {
                   </div>
                   <div className="form-row">
                     <textarea placeholder="Описание персонажа..." rows={2} value={charForm.description} onChange={e => setCharForm({...charForm, description: e.target.value})} style={{ width: '100%', marginBottom: 10 }} />
+                  </div>
+                  <div className="form-row">
+                    <input 
+                        placeholder="URL картинки (необязательно)" 
+                        value={charForm.avatarUrl} 
+                        onChange={e => setCharForm({...charForm, avatarUrl: e.target.value})} 
+                        style={{ width: '100%', marginBottom: '10px' }}
+                    />
                   </div>
 
                   {/* ПОЛЗУНКИ */}
@@ -324,31 +340,22 @@ export default function CreateRoomModal({ onClose, onCreated }) {
                   </p>
                   
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {characters.map(c => {
-                      const isPlaced = c.posX !== null && c.posY !== null;
-                      return (
-                        <div 
-                          key={c.tempId} 
-                          onClick={() => setSelectedCharToPlace(c)}
-                          style={{ 
-                            padding: '10px', borderRadius: '6px', cursor: 'pointer',
+                    {characters.map(c => (
+                        <div key={c.tempId} onClick={() => setSelectedCharToPlace(c)}
+                        style={{ 
+                            padding: '8px', borderRadius: '6px', cursor: 'pointer',
                             background: selectedCharToPlace?.tempId === c.tempId ? 'var(--accent)' : 'var(--panel-2)',
                             color: selectedCharToPlace?.tempId === c.tempId ? '#000' : 'var(--text)',
-                            border: isPlaced ? '1px solid var(--success)' : '1px solid var(--border)',
-                            transition: 'all 0.2s'
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <b>{c.name}</b>
-                            {isPlaced && <span style={{ fontSize: '16px' }}>✅</span>}
-                          </div>
-                          <div style={{ fontSize: '11px', marginTop: 4, opacity: 0.8 }}>
-                            {c.isNpc ? '👹 NPC' : '⚔️ Герой'}
-                          </div>
+                            border: c.posX !== null ? '1px solid var(--success)' : '1px solid var(--danger)' // Красная рамка, если не поставлен
+                        }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                            <b>{c.name}</b> 
+                            {c.posX !== null ? <span style={{ color: 'var(--success)' }}>✅</span> : <span style={{ color: 'var(--danger)' }}>❌</span>}
                         </div>
-                      );
-                    })}
-                  </div>
+                        <div style={{ fontSize: '11px' }}>{c.isNpc ? '👹 Монстр' : '⚔️ Герой'}</div>
+                        </div>
+                    ))}
+                    </div>
                 </div>
               </div>
               

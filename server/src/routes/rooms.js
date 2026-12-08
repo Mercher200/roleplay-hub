@@ -186,22 +186,27 @@ router.post('/', requireAuth, async (req, res, next) => {
       keyPoints,
     });
 
-    const charsToCreate = characters.map(c => ({
-      roomId: room.id,
-      name: c.name,
-      race: c.race,
-      class: c.class,
-      level: Math.min(c.level || 1, 20),
-      hp: Math.min(c.hp, 10000), 
-      maxHp: 10000,
-      strength: c.strength || 10,
-      dexterity: c.dexterity || 10,
-      intelligence: c.intelligence || 10,
-      description: c.description || '',
-      isNpc: c.isNpc || false,      
-      posX: c.posX ?? null,         
-      posY: c.posY ?? null,
-    }));
+        const charsToCreate = characters.map(c => ({
+          roomId: room.id,
+          name: c.name,
+          race: c.race,
+          class: c.class,
+          level: Math.min(c.level || 1, 20),
+          hp: Math.min(c.hp, 10000), 
+          maxHp: 10000,
+          strength: c.strength || 10,
+          dexterity: c.dexterity || 10,
+          intelligence: c.intelligence || 10,
+          description: c.description || '',
+          isNpc: c.isNpc || false,      
+          posX: c.posX ?? null,         
+          posY: c.posY ?? null,
+          avatarUrl: c.avatarUrl || null,
+          initialHp: Math.min(c.hp, 10000),
+          initialStrength: c.strength || 10,
+          initialDexterity: c.dexterity || 10,
+          initialIntelligence: c.intelligence || 10,
+        }));
     await Character.bulkCreate(charsToCreate);
     await RoomParticipant.create({ roomId: room.id, userId: req.user.id, role: 'gm' });
 
@@ -451,7 +456,11 @@ router.patch('/:id/game-state', requireAuth, async (req, res, next) => {
       if (!isGM) throw new HttpError(403, 'Только ГМ может двигать персонажей');
       const character = await Character.findByPk(payload.characterId);
       if (character) {
-        await character.update({ posX: payload.toX, posY: payload.toY });
+        await character.update({ 
+          posX: payload.toX, 
+          posY: payload.toY,
+          movesCount: (character.movesCount || 0) + 1 // <--- Увеличиваем счетчик ходов
+        });
         const io = getIo();
         if (io) io.to(`room_${roomId}`).emit('characterUpdated', character);
       }
@@ -484,12 +493,26 @@ router.patch('/:id/game-state', requireAuth, async (req, res, next) => {
       if (state.pendingMove) {
         const character = await Character.findByPk(state.pendingMove.characterId);
         if (character) {
-          await character.update({ posX: state.pendingMove.toX, posY: state.pendingMove.toY });
+          await character.update({ 
+            posX: state.pendingMove.toX, 
+            posY: state.pendingMove.toY,
+            movesCount: (character.movesCount || 0) + 1 // <--- Увеличиваем счетчик ходов
+          });
           const io = getIo();
           if (io) io.to(`room_${roomId}`).emit('characterUpdated', character); 
         }
       }
       state = { activePlayerId: null, pendingMove: null, diceResult: null };
+    }
+    else if (action === 'cancel-move') {
+      if (state.activePlayerId !== req.user.id) {
+        throw new HttpError(403, 'Отменить свой ход может только активный игрок');
+      }
+      if (!state.pendingMove) throw new HttpError(400, 'Нет хода для отмены');
+
+      // Сбрасываем только выбранное перемещение, но сохраняем текущего игрока.
+      // Игрок сможет выбрать другую клетку, не теряя свой ход.
+      state = { ...state, pendingMove: null, diceResult: null };
     }
     else if (action === 'reject-move') {
       if (!isGM) throw new HttpError(403, 'Только ГМ может отклонить ход');

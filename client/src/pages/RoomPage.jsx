@@ -7,6 +7,8 @@ import api, {
 } from '../api';
 import RoomChat from '../components/RoomChat';
 import socket from '../socket';
+import DiceSelector from '../components/DiceSelector';
+import GameSummaryModal from '../components/GameSummaryModal';
 
 function StatBlock({ label, value, onChange, min = -10000, max = 10000 }) {
   const adjust = (delta) => onChange(Math.max(min, Math.min(max, value + delta)));
@@ -45,12 +47,38 @@ export default function RoomPage({ roomId, onBack }) {
   
   const [activeTab, setActiveTab] = useState('game');
 
+  const [gameSummary, setGameSummary] = useState(null); 
+
   // Карта
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const mapContainerRef = useRef(null);
+
+  // Автоматическое определение пропорций карты
+  const [mapAspectRatio, setMapAspectRatio] = useState(1);
+
+  useEffect(() => {
+    if (!room?.mapImageUrl) {
+      setMapAspectRatio(1);
+      return;
+    }
+
+    const img = new Image();
+
+    img.onload = () => {
+      if (img.naturalWidth && img.naturalHeight) {
+        setMapAspectRatio(img.naturalWidth / img.naturalHeight);
+      }
+    };
+
+    img.src = room.mapImageUrl;
+
+    return () => {
+      img.onload = null;
+    };
+  }, [room?.mapImageUrl]);
 
   const [selectedCharId, setSelectedCharId] = useState(null);
 
@@ -70,28 +98,48 @@ export default function RoomPage({ roomId, onBack }) {
   const gameState = room?.gameState || {};
   const isMyTurn = gameState.activePlayerId === user?.id;
 
-  const loadRoom = async () => {
-    setLoading(true); setError(null);
-    try {
-      const [roomRes, charsRes, msgsRes] = await Promise.all([
-        fetchRoom(roomId), 
-        fetchCharacters({ roomId }),
-        fetchMessages(roomId, { limit: 15 })
-      ]);
-      setRoom(roomRes.data); 
-      setCharacters(charsRes.data);
-      setRecentMsgs(msgsRes.data || []);
+  
+const loadRoom = async () => {
+    setLoading(true);
+    setError(null);
 
-      if (roomRes.data.gameMasterId === user.id) {
-        try { await fetchMessages(roomId, { limit: 1 }); setIsJoined(true); }
-        catch (e) { if (e.response?.status === 403) { await joinRoom(roomId); setIsJoined(true); } }
-      } else {
-        try { await fetchMessages(roomId, { limit: 1 }); setIsJoined(true); }
-        catch (e) { if (e.response?.status === 403) setIsJoined(false); }
+    try {
+      // Сначала загружаем саму комнату и персонажей
+      const [roomRes, charsRes] = await Promise.all([
+        fetchRoom(roomId),
+        fetchCharacters({ roomId })
+      ]);
+
+      setRoom(roomRes.data);
+      setCharacters(charsRes.data);
+
+      // Сообщения загружаем отдельно:
+      // отсутствие доступа к чату не должно мешать входу в комнату
+      try {
+        const msgsRes = await fetchMessages(roomId, { limit: 15 });
+        setRecentMsgs(msgsRes.data || []);
+        setIsJoined(true);
+      } catch (e) {
+        setRecentMsgs([]);
+
+        if (e.response?.status === 403) {
+          if (roomRes.data.gameMasterId === user.id) {
+            await joinRoom(roomId);
+            setIsJoined(true);
+          } else {
+            setIsJoined(false);
+          }
+        } else {
+          throw e;
+        }
       }
-    } catch (err) { setError(extractError(err)); }
-    finally { setLoading(false); }
+    } catch (err) {
+      setError(extractError(err));
+    } finally {
+      setLoading(false);
+    }
   };
+
 
   useEffect(() => { loadRoom(); }, [roomId]);
 
@@ -103,7 +151,7 @@ export default function RoomPage({ roomId, onBack }) {
   }, [timeLeft === null]);
   useEffect(() => { if (timeLeft === 0 && isJoined) { alert('Время истекло.'); onBack(); } }, [timeLeft, isJoined, onBack]);
 
-  useEffect(() => {
+    useEffect(() => {
     if (socket.connected) socket.emit('joinRoom', roomId);
     
     const onRoomUpdated = (updatedRoom) => {
@@ -114,15 +162,32 @@ export default function RoomPage({ roomId, onBack }) {
         if (!isStillParticipant) { alert('Вы были исключены.'); onBack(); }
       }
     };
+    
+    // ДОБАВИТЬ БЛОК ПРО GAME ENDED:
+    const handleGameEnded = (data) => {
+      if (Number(data.roomId) === Number(roomId)) {
+        setGameSummary(data.stats); // Открываем экран итогов
+      }
+    };
+
     const onCharUpdated = (updatedChar) => setCharacters(prev => prev.map(c => c.id === updatedChar.id ? updatedChar : c));
     const onCharDeleted = ({ id }) => setCharacters(prev => prev.filter(c => c.id !== id));
-    const handleRoomDeleted = (deletedRoomId) => { if (Number(deletedRoomId) === Number(roomId)) { alert('Игра завершена.'); onBack(); } };
+    
+    // ИЗМЕНИТЬ handleRoomDeleted:
+    const handleRoomDeleted = (deletedRoomId) => { 
+      // Если комнату удалили, но у нас открыт экран итогов — НЕ выкидываем сразу
+      if (Number(deletedRoomId) === Number(roomId) && !gameSummary) { 
+        alert('Игра завершена.'); 
+        onBack(); 
+      } 
+    };
     
     const handleNewMessage = (msg) => {
       setRecentMsgs(prev => [...prev.slice(-14), msg]); 
     };
 
     socket.on('roomUpdated', onRoomUpdated);
+    socket.on('gameEnded', handleGameEnded); // <--- ПОДПИСЫВАЕМСЯ
     socket.on('characterUpdated', onCharUpdated);
     socket.on('characterDeleted', onCharDeleted);
     socket.on('roomDeleted', handleRoomDeleted);
@@ -130,12 +195,13 @@ export default function RoomPage({ roomId, onBack }) {
 
     return () => {
       socket.off('roomUpdated', onRoomUpdated);
+      socket.off('gameEnded', handleGameEnded); // <--- ОТПИСЫВАЕМСЯ
       socket.off('characterUpdated', onCharUpdated);
       socket.off('characterDeleted', onCharDeleted);
       socket.off('roomDeleted', handleRoomDeleted);
       socket.off('newMessage', handleNewMessage);
     };
-  }, [roomId, onBack, user]);
+  }, [roomId, onBack, user, gameSummary]); // <--- Добавь gameSummary в зависимости
 
   useEffect(() => {
     const el = mapContainerRef.current;
@@ -243,9 +309,30 @@ export default function RoomPage({ roomId, onBack }) {
     catch (err) { alert(extractError(err)); }
   };
 
-  if (loading) return <div className="panel"><div className="loading">⏳ Загрузка...</div></div>;
+  if (loading) {
+    return (
+      <div className="panel">
+        <div className="loading">⏳ Загрузка...</div>
+      </div>
+    );
+  }
 
-  if (!isJoined) {
+// Комната не найдена или игра уже завершена
+if (!room) {
+  return (
+    <div className="panel" style={{ textAlign: 'center', padding: 40 }}>
+      <h2>Комната недоступна</h2>
+      <p className="subtitle">
+        {error || 'Эта игра завершена или комната была удалена.'}
+      </p>
+      <button className="btn btn-secondary" onClick={onBack}>
+        Вернуться к списку комнат
+      </button>
+    </div>
+  );
+}
+
+if (!isJoined) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
         <div className="panel" style={{ width: '100%', maxWidth: '400px', textAlign: 'center' }}>
@@ -389,9 +476,28 @@ export default function RoomPage({ roomId, onBack }) {
                 <button onClick={(e) => handleDismissMsg(e, lastGmMsg._id)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '18px', color: 'var(--muted)', marginLeft: '10px' }}>✕</button>
               </div>
             )}
-
-            <div style={{ position: 'relative', zIndex: 2, height: '100%', aspectRatio: '1', maxWidth: '100%', backgroundImage: `url(${room.mapImageUrl})`, backgroundSize: '100% 100%', borderRadius: '8px', overflow: 'hidden', border: '2px solid var(--accent)', boxShadow: '0 0 30px rgba(0,0,0,0.8)', transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transition: isDragging ? 'none' : 'transform 0.2s ease-out', pointerEvents: 'none' }}>
-              
+              <div style={{
+                position: 'relative',
+                zIndex: 2,
+                width: `min(100%, calc((100vh - 150px) * ${mapAspectRatio}))`,
+                height: 'auto',
+                aspectRatio: `${mapAspectRatio}`,
+                maxWidth: '100%',
+                maxHeight: '100%',
+                flexShrink: 0,
+                backgroundImage: `url(${room.mapImageUrl})`,
+                backgroundSize: '100% 100%',
+                backgroundPosition: 'center',
+                backgroundRepeat: 'no-repeat',
+                borderRadius: '8px',
+                overflow: 'hidden',
+                border: '2px solid var(--accent)',
+                boxShadow: '0 0 30px rgba(0,0,0,0.8)',
+                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                transition: isDragging ? 'none' : 'transform 0.2s ease-out',
+                pointerEvents: 'none'
+              }}>
+            
               <div style={{ display: 'grid', gridTemplateColumns: `repeat(${room.gridCols}, 1fr)`, gridTemplateRows: `repeat(${room.gridRows}, 1fr)`, width: '100%', height: '100%', pointerEvents: 'auto' }}>
                 {Array.from({ length: room.gridRows }).map((_, y) => (
                   Array.from({ length: room.gridCols }).map((_, x) => {
@@ -403,36 +509,68 @@ export default function RoomPage({ roomId, onBack }) {
                           const lastMsg = owner ? recentMsgs.filter(m => m.type === 'chat' && m.username === owner.user.username).slice(-1)[0] : null;
                           const isDismissed = lastMsg && dismissedMsgs.includes(lastMsg._id);
 
-                          return (
-                            <div key={c.id} title={c.name} style={{ 
-                              position: 'absolute', top: '2px', left: '2px', right: '2px', bottom: '2px', 
-                              background: c.isNpc ? 'rgba(251, 191, 36, 0.8)' : 'rgba(38, 198, 218, 0.8)',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '50%', fontSize: '12px', fontWeight: 'bold', color: '#000',
-                              border: c.id === myCharId ? '2px solid #fff' : (c.id === selectedCharId ? '2px solid yellow' : 'none'),
-                              boxShadow: c.id === myCharId ? '0 0 10px #fff' : 'none',
-                              zIndex: 10
-                            }}>
-                              {c.name[0]}
+                          const heroHue = (c.id * 137.5) % 360; 
+                          const heroColor = `hsl(${heroHue}, 30%, 45%)`; 
 
+                          // Определяем стили в зависимости от того, НПС это или Герой
+                          const isNpc = c.isNpc;
+                          const bgColor = c.avatarUrl ? 'transparent' : (isNpc ? '#7f1d1d' : heroColor); // Темно-красный для НПС, пастельный для героев
+                          const borderColor = c.id === myCharId ? '#fff' : (c.id === selectedCharId ? '#fbbf24' : (isNpc ? '#ef4444' : 'var(--accent)'));
+
+                          return (
+                            <div key={c.id} style={{ 
+                              position: 'absolute', top: '2px', left: '2px', right: '2px', bottom: '2px', 
+                              zIndex: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' 
+                            }}>
+                              
+                              {/* ФИШКА ПЕРСОНАЖА */}
+                              <div title={c.name} style={{ 
+                                width: '100%', height: '100%',
+                                background: bgColor,
+                                borderRadius: '50%', 
+                                border: `2px solid ${borderColor}`,
+                                boxShadow: c.id === myCharId ? '0 0 10px #fff' : 'inset 0 0 5px rgba(0,0,0,0.8), 0 2px 4px rgba(0,0,0,0.5)',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center', 
+                                fontSize: '13px', fontWeight: 'bold', color: '#fff',
+                                overflow: 'hidden', 
+                                textShadow: '0 1px 2px rgba(0,0,0,0.8)'
+                              }}>
+                                {c.avatarUrl ? (
+                                  <img src={c.avatarUrl} alt={c.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                ) : (
+                                  isNpc ? '👹' : c.name[0]
+                                )}
+                              </div>
+
+                              {/* ВСПЛЫВАЮЩЕЕ СООБЩЕНИЕ */}
                               {lastMsg && !isDismissed && (
                                 <div 
                                   onClick={(e) => handleDismissMsg(e, lastMsg._id)}
                                   style={{
-                                    position: 'absolute', bottom: '120%', left: '50%', transform: 'translateX(-50%)',
+                                    position: 'absolute', bottom: '130%', left: '50%', transform: 'translateX(-50%)',
                                     background: 'var(--panel)', color: 'var(--text)', padding: '6px 10px',
-                                    borderRadius: '8px', border: `2px solid ${c.isNpc ? 'var(--warning)' : 'var(--accent)'}`,
+                                    borderRadius: '8px', border: `2px solid ${isNpc ? '#ef4444' : 'var(--accent)'}`,
                                     boxShadow: '0 5px 15px rgba(0,0,0,0.5)', whiteSpace: 'nowrap', fontSize: '12px',
                                     fontWeight: 'normal', display: 'flex', alignItems: 'center', gap: '8px',
                                     cursor: 'pointer', zIndex: 100
                                   }}
                                 >
-                                  {lastMsg.text}
+                                  {lastMsg.type === 'roll' && lastMsg.rollResult?.isRolling ? (
+                                    <div style={{ transform: 'scale(0.6)', transformOrigin: 'center center', margin: '-10px 0' }}>
+                                      <Dice3D result={1} type={parseInt(lastMsg.rollResult.dice.split('d')[1]) || 6} />
+                                    </div>
+                                  ) : lastMsg.type === 'roll' ? (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                      <div style={{ transform: 'scale(0.6)', transformOrigin: 'center center', margin: '-10px 0' }}>
+                                        <Dice3D result={lastMsg.rollResult.rolls[0] || 1} type={parseInt(lastMsg.rollResult.dice.split('d')[1]) || 6} />
+                                      </div>
+                                      <span>🎲 {lastMsg.rollResult.total}</span>
+                                    </div>
+                                  ) : (
+                                    lastMsg.text
+                                  )}
                                   <span style={{ color: 'var(--danger)', fontSize: '14px', lineHeight: 1 }}>✕</span>
-                                  <div style={{
-                                    position: 'absolute', top: '100%', left: '50%', marginLeft: '-6px',
-                                    width: 0, height: 0, borderLeft: '6px solid transparent', borderRight: '6px solid transparent',
-                                    borderTop: `6px solid ${c.isNpc ? 'var(--warning)' : 'var(--accent)'}`
-                                  }}></div>
+                                  <div style={{ position: 'absolute', top: '100%', left: '50%', marginLeft: '-6px', width: 0, height: 0, borderLeft: '6px solid transparent', borderRight: '6px solid transparent', borderTop: `6px solid ${isNpc ? '#ef4444' : 'var(--accent)'}` }}></div>
                                 </div>
                               )}
                             </div>
@@ -449,12 +587,56 @@ export default function RoomPage({ roomId, onBack }) {
                     {(() => {
                       const c = characters.find(ch => ch.id === gameState.pendingMove.characterId);
                       if (!c) return null;
-                      const isPreview = gameState.pendingMove.status === 'previewing';
-                      const color = isPreview ? 'var(--accent)' : 'var(--warning)';
+
+                      // Координаты начала и конца
+                      const x1 = (c.posX + 0.5) * (100 / room.gridCols);
+                      const y1 = (c.posY + 0.5) * (100 / room.gridRows);
+                      const x2 = (gameState.pendingMove.toX + 0.5) * (100 / room.gridCols);
+                      const y2 = (gameState.pendingMove.toY + 0.5) * (100 / room.gridRows);
+
+                      // Вектор направления
+                      const dx = x2 - x1;
+                      const dy = y2 - y1;
+                      const dist = Math.sqrt(dx * dx + dy * dy);
+                      
+                      // Угол наклона линии в градусах (0 - вправо, 90 - вниз)
+                      const angle = Math.atan2(dy, dx) * (180 / Math.PI);
+                      
+                      // Настройки шагов
+                      const stepDist = 5; // Расстояние между шагами
+                      const numSteps = Math.floor(dist / stepDist);
+                      const footprints = [];
+
+                      for (let i = 1; i <= numSteps; i++) {
+                        const t = (i * stepDist) / dist; 
+                        
+                        // Смещение влево/вправо для чередования ног
+                        const perpX = -dy;
+                        const perpY = dx;
+                        const sideOffset = (i % 2 === 0 ? 1.2 : -1.2); 
+                        
+                        const px = x1 + dx * t + (perpX / dist) * sideOffset;
+                        const py = y1 + dy * t + (perpY / dist) * sideOffset;
+
+                        // Рисуем след (носок и пятка) направленный вправо
+                        footprints.push(
+                          <g key={i} transform={`translate(${px}, ${py}) rotate(${angle})`}>
+                            {/* Носок */}
+                            <ellipse cx="1.2" cy="0" rx="1" ry="0.7" fill="#94a3b8" opacity="0.6" />
+                            {/* Пятка */}
+                            <ellipse cx="-1" cy="0" rx="0.7" ry="0.5" fill="#94a3b8" opacity="0.6" />
+                          </g>
+                        );
+                      }
+
                       return (
                         <>
-                          <line x1={(c.posX + 0.5) * (100 / room.gridCols)} y1={(c.posY + 0.5) * (100 / room.gridRows)} x2={(gameState.pendingMove.toX + 0.5) * (100 / room.gridCols)} y2={(gameState.pendingMove.toY + 0.5) * (100 / room.gridRows)} stroke={color} strokeWidth="1.5" strokeDasharray="3,3" opacity="0.8" />
-                          <text x={(gameState.pendingMove.toX + 0.5) * (100 / room.gridCols)} y={(gameState.pendingMove.toY + 0.6) * (100 / room.gridRows)} fill={color} fontSize="4" textAnchor="middle" fontWeight="bold">✖</text>
+                          {footprints}
+                          {/* Крестик в конце пути */}
+                          <text 
+                            x={x2} y={y2 + 1} 
+                            fill="#94a3b8" fontSize="4" textAnchor="middle" fontWeight="bold"
+                          >✕</text>
                         </>
                       );
                     })()}
@@ -464,9 +646,9 @@ export default function RoomPage({ roomId, onBack }) {
             </div>
             
             <div style={{ position: 'absolute', bottom: '20px', right: '20px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: '5px' }}>
-              <button className="btn btn-secondary" style={{ padding: '8px 12px', fontSize: '18px', borderRadius: '50%', background: 'rgba(0,0,0,0.6)' }} onClick={() => setZoom(z => Math.min(z + 0.2, 3))}>➕</button>
-              <button className="btn btn-secondary" style={{ padding: '8px 12px', fontSize: '18px', borderRadius: '50%', background: 'rgba(0,0,0,0.6)' }} onClick={() => { setZoom(1); setPan({x:0, y:0}); }}>↺</button>
-              <button className="btn btn-secondary" style={{ padding: '8px 12px', fontSize: '18px', borderRadius: '50%', background: 'rgba(0,0,0,0.6)' }} onClick={() => setZoom(z => Math.max(z - 0.2, 0.5))}>➖</button>
+              <button className="btn btn-secondary" style={{ width: 40, height: 40, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px', borderRadius: '50%', background: 'rgba(0,0,0,0.6)', border: '1px solid var(--border)' }} onClick={() => setZoom(z => Math.min(z + 0.2, 3))}>➕</button>
+              <button className="btn btn-secondary" style={{ width: 40, height: 40, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '18px', borderRadius: '50%', background: 'rgba(0,0,0,0.6)', border: '1px solid var(--border)' }} onClick={() => { setZoom(1); setPan({x:0, y:0}); }}>↺</button>
+              <button className="btn btn-secondary" style={{ width: 40, height: 40, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px', borderRadius: '50%', background: 'rgba(0,0,0,0.6)', border: '1px solid var(--border)' }} onClick={() => setZoom(z => Math.max(z - 0.2, 0.5))}>➖</button>
             </div>
           </div>
 
@@ -501,17 +683,11 @@ export default function RoomPage({ roomId, onBack }) {
                       )}
 
                       {gameState.pendingMove?.status === 'needs_dice' && (
-                        <div style={{ marginTop: 10, padding: 10, background: 'rgba(255,255,255,0.05)', borderRadius: 6 }}>
-                          {/* ВЫБОР КУБИКОВ ДЛЯ ГМА */}
-                          <div style={{ display: 'flex', gap: '5px', marginBottom: 10 }}>
-                            <select value={gameDiceCount} onChange={e => setGameDiceCount(Number(e.target.value))} style={{ flex: 1, padding: '4px' }}>
-                              {[1,2,3,4,5,6,7,8,9,10].map(n => <option key={n} value={n}>{n}</option>)}
-                            </select>
-                            <select value={gameDiceType} onChange={e => setGameDiceType(Number(e.target.value))} style={{ flex: 1, padding: '4px' }}>
-                              {[4,6,8,10,12,20,100].map(n => <option key={n} value={n}>d{n}</option>)}
-                            </select>
-                          </div>
-                          <button className="btn btn-small btn-secondary" style={{ width: '100%', marginBottom: 5 }} onClick={handleRollDice}>Бросить за игрока</button>
+                        <div style={{ marginTop: 10 }}>
+                          <DiceSelector count={gameDiceCount} setCount={setGameDiceCount} type={gameDiceType} setType={setGameDiceType} />
+                          <button className="btn btn-small btn-secondary" style={{ width: '100%', marginTop: 8, marginBottom: 5 }} onClick={handleRollDice}>
+                            Бросить за игрока
+                          </button>
                           <button className="btn btn-small" style={{ width: '100%', marginBottom: 5 }} onClick={() => sendGameAction('approve-move')}>Одобрить без кубика</button>
                           <button className="btn btn-small btn-danger" style={{ width: '100%' }} onClick={() => sendGameAction('reject-move')}>Отклонить</button>
                         </div>
@@ -537,26 +713,26 @@ export default function RoomPage({ roomId, onBack }) {
                       ) : gameState.pendingMove.status === 'previewing' ? (
                         <div style={{ marginTop: 10 }}>
                           <button className="btn btn-small" style={{ width: '100%', marginBottom: 5 }} onClick={confirmMove}>Подтвердить ход</button>
-                          <button className="btn btn-small btn-secondary" style={{ width: '100%' }} onClick={() => sendGameAction('reject-move')}>Отменить</button>
                         </div>
                       ) : gameState.pendingMove.status === 'pending_approval' ? (
                         <p style={{ fontSize: '13px', color: 'var(--warning)' }}>Ожидайте решения ГМа...</p>
                       ) : gameState.pendingMove.status === 'needs_dice' ? (
-                        <div style={{ marginTop: 10 }}>
-                          {/* ВЫБОР КУБИКОВ ДЛЯ ИГРОКА */}
-                          <div style={{ display: 'flex', gap: '5px', marginBottom: 10 }}>
-                            <select value={gameDiceCount} onChange={e => setGameDiceCount(Number(e.target.value))} style={{ flex: 1, padding: '4px' }}>
-                              {[1,2,3,4,5,6,7,8,9,10].map(n => <option key={n} value={n}>{n}</option>)}
-                            </select>
-                            <select value={gameDiceType} onChange={e => setGameDiceType(Number(e.target.value))} style={{ flex: 1, padding: '4px' }}>
-                              {[4,6,8,10,12,20,100].map(n => <option key={n} value={n}>d{n}</option>)}
-                            </select>
-                          </div>
-                          <button className="btn btn-small" style={{ width: '100%' }} onClick={handleRollDice}>🎲 Бросить</button>
-                        </div>
-                      ) : gameState.pendingMove.status === 'ready_for_approval' ? (
+                            <div style={{ marginTop: 10 }}>
+                              <DiceSelector count={gameDiceCount} setCount={setGameDiceCount} type={gameDiceType} setType={setGameDiceType} />
+                              <button className="btn btn-small" style={{ width: '100%', marginTop: 8 }} onClick={handleRollDice}>🎲 Бросить</button>
+                            </div>
+                          ) : gameState.pendingMove.status === 'ready_for_approval' ? (
                         <p style={{ fontSize: '13px', color: 'var(--success)' }}>Выброшено: {gameState.diceResult?.total}. Ждем ГМа...</p>
                       ) : null}
+                      {gameState.pendingMove && (
+                        <button
+                          className="btn btn-small btn-secondary"
+                          style={{ width: '100%', marginTop: 8 }}
+                          onClick={() => sendGameAction('cancel-move')}
+                        >
+                          Отменить ход и выбрать другую клетку
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <p style={{ fontSize: '13px', color: 'var(--muted)' }}>
@@ -692,6 +868,18 @@ export default function RoomPage({ roomId, onBack }) {
           </div>
         </div>
       )}
+
+      {/* ДОБАВИТЬ СЮДА: ЭКРАН ИТОГОВ ИГРЫ */}
+      {gameSummary && (
+        <GameSummaryModal 
+          stats={gameSummary} 
+          onClose={() => {
+            setGameSummary(null); // Закрываем модалку
+            onBack();             // Возвращаемся в главное меню
+          }} 
+        />
+      )}
+
     </div>
   );
 }
