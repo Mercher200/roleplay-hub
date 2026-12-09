@@ -131,7 +131,7 @@ export default function RoomChat({ roomId, canRollDice = true, onGameRoll, rollC
         </div>
       </form>
 
-      <form className="chat-form" onSubmit={onRoll}>
+      <form className="chat-form chat-roll-form" onSubmit={onRoll}>
         <DiceSelector
           count={diceCount}
           setCount={setDiceCount}
@@ -139,7 +139,7 @@ export default function RoomChat({ roomId, canRollDice = true, onGameRoll, rollC
           setType={setDiceType}
           compact
         />
-        <button className="btn btn-secondary" type="submit" disabled={sending || !canRollDice} style={{ width: '100%', marginTop: '10px' }}>
+        <button className="btn btn-secondary chat-roll-button" type="submit" disabled={sending || !canRollDice}>
           🎲 Бросить
         </button>
       </form>

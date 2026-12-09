@@ -156,47 +156,24 @@ export default function DiceSelector({
       className={compact ? 'dice-selector dice-selector-compact' : 'dice-selector'}
       style={{
         display: 'flex',
-        flexDirection: 'column',
-        gap: compact ? '7px' : '12px',
+        flexDirection: compact ? 'row' : 'column',
+        alignItems: compact ? 'center' : 'stretch',
+        flexWrap: compact ? 'wrap' : 'nowrap',
+        gap: compact ? '8px 14px' : '12px',
         background: 'rgba(0,0,0,0.12)',
-        padding: compact ? '8px' : '12px',
+        padding: compact ? '5px 7px' : '12px',
         borderRadius: '10px',
         border: '1px solid var(--border)'
       }}
-    >
-      {/* Количество кубиков */}
-      <div>
-        <div style={labelStyle}>
-          Количество кубиков
-        </div>
+    >   
 
-        <div style={{ display: 'flex', gap: compact ? '4px' : '6px', flexWrap: 'wrap' }}>
-          {counts.map(c => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => setCount(c)}
-              aria-label={`${c} кубиков`}
-              aria-pressed={count === c}
-              style={buttonStyle(count === c)}
-            >
-              <DiceStack
-                amount={c}
-                diceType={type}
-                size={compact ? 18 : 22}
-              />
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Тип кубика */}
-      <div>
+    {/* Тип кубика */}
+      <div className={compact ? 'dice-selector-group dice-selector-group-compact' : 'dice-selector-group'}>
         <div style={labelStyle}>
           Тип кубика
         </div>
 
-        <div style={{ display: 'flex', gap: compact ? '4px' : '6px', flexWrap: 'wrap' }}>
+        <div className={compact ? 'dice-selector-options dice-selector-options-compact' : 'dice-selector-options'} style={{ display: 'flex', gap: compact ? '3px' : '6px', flexWrap: 'wrap' }}>
           {types.map(t => (
             <button
               key={t}
@@ -229,6 +206,32 @@ export default function DiceSelector({
               }}>
                 d{t}
               </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Количество кубиков */}
+      <div className={compact ? 'dice-selector-group dice-selector-group-compact' : 'dice-selector-group'}>
+        <div style={labelStyle}>
+          Количество кубиков
+        </div>
+
+        <div className={compact ? 'dice-selector-options dice-selector-options-compact' : 'dice-selector-options'} style={{ display: 'flex', gap: compact ? '3px' : '6px', flexWrap: 'wrap' }}>
+          {counts.map(c => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => setCount(c)}
+              aria-label={`${c} кубиков`}
+              aria-pressed={count === c}
+              style={buttonStyle(count === c)}
+            >
+              <DiceStack
+                amount={c}
+                diceType={type}
+                size={compact ? 18 : 22}
+              />
             </button>
           ))}
         </div>

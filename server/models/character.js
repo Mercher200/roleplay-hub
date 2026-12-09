@@ -24,6 +24,7 @@ module.exports = (sequelize, DataTypes) => {
     initialStrength: DataTypes.INTEGER,
     initialDexterity: DataTypes.INTEGER,
     initialIntelligence: DataTypes.INTEGER,
+    movesCount: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
   }, { sequelize, modelName: 'Character' });
   return Character;
 };

@@ -64,6 +64,7 @@ function setupSocket(server) {
 
         socket.join(`room_${numericRoomId}`);
         socket.roomId = numericRoomId;
+
       } catch (err) {
         console.error('Ошибка входа в комнату:', err);
       }

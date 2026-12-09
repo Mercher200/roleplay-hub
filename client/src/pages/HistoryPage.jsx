@@ -1,105 +1,129 @@
-// client/src/pages/HistoryPage.jsx
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import api, { extractError } from '../api';
-import GameSummaryModal from '../components/GameSummaryModal'; // <--- Импорт модалки статистики
+import GameSummaryModal from '../components/GameSummaryModal';
+
+const formatDate = (value) => {
+  if (!value) return 'Дата не указана';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Дата не указана' : date.toLocaleString('ru-RU', {
+    day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'
+  });
+};
 
 export default function HistoryPage() {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  
-  // Стейт для выбранной игры (окно с деталями)
   const [selectedGame, setSelectedGame] = useState(null);
-  
-  // Стейт для отображения графиков статистики
   const [showStats, setShowStats] = useState(null);
 
-  useEffect(() => {
-    api.get('/rooms/history')
-      .then(({ data }) => setHistory(data))
-      .catch(err => setError(extractError(err)))
-      .finally(() => setLoading(false));
+  const loadHistory = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const { data } = await api.get('/rooms/history');
+      setHistory(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setError(extractError(err));
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  return (
-    <div style={{ maxWidth: 900, margin: '0 auto', width: '100%' }}>
-      <h1>📜 История игр</h1>
-      <p className="subtitle">Завершенные сессии, в которых вы принимали участие</p>
+  useEffect(() => { loadHistory(); }, [loadHistory]);
 
-      <div className="panel">
-        {loading ? (
-          <div className="loading">⏳ Загрузка истории...</div>
-        ) : error ? (
+  return (
+    <main className="history-page">
+      <header className="history-heading">
+        <div>
+          <h1> История игр</h1>
+        </div>
+      </header>
+
+      {loading ? (
+        <section className="panel"><div className="loading">⏳ Загрузка истории...</div></section>
+      ) : error ? (
+        <section className="panel history-state">
           <div className="error">{error}</div>
-        ) : history.length === 0 ? (
-          <div className="empty">Вы еще не участвовали ни в одной завершенной игре.</div>
-        ) : (
-          <div className="grid">
-            {history.map(game => (
-              <div key={game.id} className="card" style={{ borderLeft: '3px solid var(--accent)' }}>
-                <h3 style={{ color: 'var(--accent)' }}>{game.name}</h3>
-                <div className="meta">GM: {game.gmUsername}</div>
-                <div className="meta">Дата: {new Date(game.finishedAt).toLocaleString('ru-RU')}</div>
-                <div style={{ marginTop: 'auto', paddingTop: '12px' }}>
-                  <button className="btn btn-small" onClick={() => setSelectedGame(game)} style={{ width: '100%' }}>
-                    Посмотреть информацию
+          <button className="btn" onClick={loadHistory}>Повторить</button>
+        </section>
+      ) : history.length === 0 ? (
+        <section className="panel history-state">
+          <div className="history-empty-icon">🎲</div>
+          <h3>Пока нет завершённых игр</h3>
+          <p className="subtitle">Когда игровая сессия завершится, она появится здесь.</p>
+        </section>
+      ) : (
+        <section className="history-grid">
+          {history.map((game) => {
+            const participants = Array.isArray(game.participants) ? game.participants : [];
+            const stats = Array.isArray(game.stats) ? game.stats : [];
+            const playerCount = participants.filter((p) => p.role !== 'gm').length;
+            return (
+              <article className="history-card" key={game.id}>
+                <div className="history-card-topline">
+                  <span className="history-status"><span /> Завершена</span>
+                  <span className="history-date">{formatDate(game.finishedAt)}</span>
+                </div>
+                <h2>{game.name || 'Игровая сессия'}</h2>
+                <p className="history-scenario">
+                  {game.scenario?.trim() || 'Описание сценария отсутствует'}
+                </p>
+                <div className="history-card-meta">
+                  <div><span>Гейм-мастер</span><b>♛ {game.gmUsername || '—'}</b></div>
+                  <div><span>Игроки</span><b>♟ {playerCount}</b></div>
+                  <div><span>Персонажи</span><b>⚔ {stats.length}</b></div>
+                </div>
+                <div className="history-card-actions">
+                  <button className="btn btn-small" onClick={() => setSelectedGame(game)}>Подробнее</button>
+                  <button
+                    className="btn btn-small btn-secondary"
+                    disabled={!stats.length}
+                    onClick={() => setShowStats(stats)}
+                    title={!stats.length ? 'Статистика для этой игры не сохранена' : 'Посмотреть статистику'}
+                  >
+                    📊 Статистика
                   </button>
                 </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+              </article>
+            );
+          })}
+        </section>
+      )}
 
-      {/* МОДАЛЬНОЕ ОКНО ДЕТАЛЕЙ ИГРЫ */}
       {selectedGame && (
         <div className="modal-overlay" onClick={() => setSelectedGame(null)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 500, minHeight: 'auto' }}>
+          <div className="modal-content history-details-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>📜 {selectedGame.name}</h2>
               <button className="modal-close" onClick={() => setSelectedGame(null)}>×</button>
             </div>
             <div className="modal-body">
-              <div style={{ marginBottom: 16 }}>
-                <b style={{ color: 'var(--muted)' }}>Сценарий:</b>
-                <p style={{ marginTop: 4, whiteSpace: 'pre-wrap', fontSize: '14px' }}>{selectedGame.scenario}</p>
+              <div className="history-detail-row"><span>Дата завершения</span><b>{formatDate(selectedGame.finishedAt)}</b></div>
+              <div className="history-detail-row"><span>Гейм-мастер</span><b>{selectedGame.gmUsername || '—'}</b></div>
+              <div className="history-detail-block">
+                <b>Сценарий</b>
+                <p>{selectedGame.scenario || 'Описание отсутствует'}</p>
               </div>
-              <div style={{ marginBottom: 16 }}>
-                <b style={{ color: 'var(--muted)' }}>Гейм-Мастер:</b> {selectedGame.gmUsername}
-              </div>
-              <div>
-                <b style={{ color: 'var(--muted)' }}>Участники ({selectedGame.participants?.length || 0}):</b>
-                <ul style={{ marginTop: 8, paddingLeft: 20, fontSize: '14px' }}>
-                  {selectedGame.participants?.map((p, idx) => (
-                    <li key={idx} style={{ marginBottom: 4 }}>
-                      {p.username} {p.role === 'gm' ? '(GM)' : '(Игрок)'}
+              <div className="history-detail-block">
+                <b>Участники ({selectedGame.participants?.length || 0})</b>
+                <ul>
+                  {(selectedGame.participants || []).map((participant, index) => (
+                    <li key={`${participant.userId ?? participant.username}-${index}`}>
+                      {participant.username || 'Игрок'} {participant.role === 'gm' ? '· Гейм-мастер' : '· Игрок'}
                     </li>
                   ))}
                 </ul>
               </div>
-
-              {/* КНОПКА СТАТИСТИКИ (появляется, если есть данные) */}
-              {selectedGame.stats && selectedGame.stats.length > 0 && (
-                <button 
-                  className="btn" 
-                  onClick={() => setShowStats(selectedGame.stats)}
-                  style={{ width: '100%', marginTop: 20, background: 'var(--warning)', color: '#000' }}
-                >
-                  📊 Посмотреть статистику матча
-                </button>
-              )}
+              <button className="btn" disabled={!selectedGame.stats?.length} onClick={() => setShowStats(selectedGame.stats || [])}>
+                📊 Открыть статистику персонажей
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ЭКРАН СТАТИСТИКИ (ГРАФИКИ) */}
-      {showStats && (
-        <GameSummaryModal 
-          stats={showStats} 
-          onClose={() => setShowStats(null)} 
-        />
-      )}
-    </div>
+      {showStats && <GameSummaryModal stats={showStats} onClose={() => setShowStats(null)} />}
+    </main>
   );
 }

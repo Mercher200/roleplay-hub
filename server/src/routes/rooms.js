@@ -57,7 +57,7 @@ async function broadcastRoomUpdate(roomId) {
     });
     if (room) {
       const io = getIo();
-      if (io) io.emit('roomUpdated', safeRoom(room));
+      if (io) io.to(`room_${roomId}`).emit('roomUpdated', safeRoom(room));
     }
   } catch (e) {
     console.error('Ошибка рассылки WebSocket:', e);
@@ -484,16 +484,15 @@ router.patch('/:id/game-state', requireAuth, async (req, res, next) => {
     // НОВОЕ ДЕЙСТВИЕ: Перемещение ГМом
     else if (action === 'gm-move') {
       if (!isGM) throw new HttpError(403, 'Только ГМ может двигать персонажей');
-      const character = await Character.findByPk(payload.characterId);
-      if (character) {
-        await character.update({ 
-          posX: payload.toX, 
-          posY: payload.toY,
-          movesCount: (character.movesCount || 0) + 1 // <--- Увеличиваем счетчик ходов
-        });
-        const io = getIo();
-        if (io) io.to(`room_${roomId}`).emit('characterUpdated', character);
-      }
+      const character = await Character.findOne({ where: { id: payload.characterId, roomId } });
+      if (!character) throw new HttpError(404, 'Персонаж не найден в этой комнате');
+      await character.update({
+        posX: Number(payload.toX),
+        posY: Number(payload.toY),
+        movesCount: (character.movesCount || 0) + 1
+      });
+      const io = getIo();
+      if (io) io.to(`room_${roomId}`).emit('characterUpdated', character.toJSON());
     }
     else if (action === 'preview-move') {
       if (state.activePlayerId !== req.user.id) throw new HttpError(403, 'Сейчас не ваш ход');
@@ -521,16 +520,15 @@ router.patch('/:id/game-state', requireAuth, async (req, res, next) => {
     else if (action === 'approve-move') {
       if (!isGM) throw new HttpError(403, 'Только ГМ может подтвердить ход');
       if (state.pendingMove) {
-        const character = await Character.findByPk(state.pendingMove.characterId);
-        if (character) {
-          await character.update({ 
-            posX: state.pendingMove.toX, 
-            posY: state.pendingMove.toY,
-            movesCount: (character.movesCount || 0) + 1 // <--- Увеличиваем счетчик ходов
-          });
-          const io = getIo();
-          if (io) io.to(`room_${roomId}`).emit('characterUpdated', character); 
-        }
+        const character = await Character.findOne({ where: { id: state.pendingMove.characterId, roomId } });
+        if (!character) throw new HttpError(404, 'Персонаж не найден в этой комнате');
+        await character.update({
+          posX: Number(state.pendingMove.toX),
+          posY: Number(state.pendingMove.toY),
+          movesCount: (character.movesCount || 0) + 1
+        });
+        const io = getIo();
+        if (io) io.to(`room_${roomId}`).emit('characterUpdated', character.toJSON());
       }
       state = { activePlayerId: null, pendingMove: null, diceResult: null };
     }

@@ -32,8 +32,7 @@ export default function ProfilePage() {
 
   return (
     <div style={{ maxWidth: 700, margin: '0 auto', width: '100%' }}>
-      <h1>👤 Мой профиль</h1>
-      <p className="subtitle">Настройте свою учетную запись</p>
+      <h1>   Мой профиль</h1>
 
       <div className="panel">
         <form onSubmit={handleSave}>

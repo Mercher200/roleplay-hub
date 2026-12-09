@@ -12,6 +12,7 @@ module.exports = (sequelize, DataTypes) => {
     scenario: DataTypes.TEXT,
     gmUsername: DataTypes.STRING,
     participants: DataTypes.JSONB,
+    stats: { type: DataTypes.JSONB, defaultValue: [] },
     finishedAt: DataTypes.DATE
   }, { sequelize, modelName: 'GameHistory' });
   return GameHistory;

@@ -155,10 +155,30 @@ const loadRoom = async () => {
   useEffect(() => { if (timeLeft === 0 && isJoined) { alert('Время истекло.'); onBack(); } }, [timeLeft, isJoined, onBack]);
 
     useEffect(() => {
-    if (socket.connected) socket.emit('joinRoom', roomId);
-    
+    const joinCurrentRoom = async () => {
+      socket.emit('joinRoom', Number(roomId));
+      // После переподключения восстанавливаем полный снимок комнаты из API,
+      // чтобы клиенты не оставались со старыми координатами персонажей.
+      try {
+        const [roomRes, charsRes] = await Promise.all([
+          fetchRoom(roomId),
+          fetchCharacters({ roomId })
+        ]);
+        setRoom(roomRes.data);
+        setCharacters(charsRes.data || []);
+      } catch (syncError) {
+        console.error('Не удалось синхронизировать состояние комнаты:', syncError);
+      }
+    };
+    socket.on('connect', joinCurrentRoom);
+    if (socket.connected) joinCurrentRoom();
+
     const onRoomUpdated = (updatedRoom) => {
+      if (Number(updatedRoom.id) !== Number(roomId)) return;
       setRoom(updatedRoom);
+      // roomUpdated содержит актуальный массив персонажей — это страховка,
+      // если отдельное событие characterUpdated было пропущено при переподключении.
+      if (Array.isArray(updatedRoom.characters)) setCharacters(updatedRoom.characters);
       if (!updatedRoom.gameState?.pendingMove) setSelectedCharId(null);
       if (user && updatedRoom.gameMasterId !== user.id) {
         const isStillParticipant = updatedRoom.participants?.some(p => p.user?.id === user.id);
@@ -173,7 +193,9 @@ const loadRoom = async () => {
       }
     };
 
-    const onCharUpdated = (updatedChar) => setCharacters(prev => prev.map(c => c.id === updatedChar.id ? updatedChar : c));
+    const onCharUpdated = (updatedChar) => {
+      setCharacters(prev => prev.map(c => Number(c.id) === Number(updatedChar.id) ? { ...c, ...updatedChar } : c));
+    };
     const onCharDeleted = ({ id }) => setCharacters(prev => prev.filter(c => c.id !== id));
     
     // ИЗМЕНИТЬ handleRoomDeleted:
@@ -201,6 +223,7 @@ const loadRoom = async () => {
     socket.on('messageUpdated', handleMessageUpdated);
 
     return () => {
+      socket.off('connect', joinCurrentRoom);
       socket.off('roomUpdated', onRoomUpdated);
       socket.off('gameEnded', handleGameEnded); // <--- ОТПИСЫВАЕМСЯ
       socket.off('characterUpdated', onCharUpdated);
@@ -383,7 +406,6 @@ if (!isJoined) {
     return (
       <div style={{ maxWidth: '900px', margin: '0 auto', textAlign: 'center' }}>
         <h1>Выберите своего персонажа</h1>
-        <p className="subtitle">За вами будет закреплен этот герой до конца игры</p>
         {availableChars.length === 0 ? (
           <div className="panel" style={{ padding: 40 }}>
             <h2 style={{ color: 'var(--danger)' }}>Все места заняты!</h2>
@@ -874,7 +896,7 @@ if (!isJoined) {
 
             
             <div className="room-game-characters">
-              <h3 className="character-group-title hero-title">⚔ Герои</h3>
+              <h3 className="character-group-title hero-title">  Герои</h3>
 
               <div className="character-mini-list">
                 {heroes.map(c => {
@@ -919,7 +941,7 @@ if (!isJoined) {
                 })}
               </div>
 
-              <h3 className="character-group-title npc-title">👹 НПС</h3>
+              <h3 className="character-group-title npc-title">  НПС</h3>
 
               <div className="character-mini-list">
                 {npcs.map(c => (
@@ -1070,7 +1092,8 @@ if (!isJoined) {
       {/* ДОБАВИТЬ СЮДА: ЭКРАН ИТОГОВ ИГРЫ */}
       {gameSummary && (
         <GameSummaryModal 
-          stats={gameSummary} 
+          stats={gameSummary}
+          roomName={room?.name || 'Игровая сессия'}
           onClose={() => {
             setGameSummary(null); // Закрываем модалку
             onBack();             // Возвращаемся в главное меню

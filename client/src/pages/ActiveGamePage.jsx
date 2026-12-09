@@ -16,9 +16,7 @@ export default function ActiveGamePage({ onGoToRoom }) {
 
   return (
     <div style={{ width: '100%', maxWidth: 800, margin: '0 auto' }}>
-      <h1>🎮 Активная игра</h1>
-      <p className="subtitle">Ваша текущая игровая сессия</p>
-
+      <h1>Активная игра</h1>
       <div className="panel">
         {loading ? (
           <div className="loading">⏳ Проверка активных игр...</div>

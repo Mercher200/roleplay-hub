@@ -109,7 +109,7 @@ export default function App() {
 
   // ================= РЕНДЕР =================
   return (
-    <div>
+    <div className={`app-shell ${selectedRoomId ? 'app-shell-room' : ''}`}>
       {/* ШАПКА САЙТА (NAVBAR) */}
       <div className="navbar">
         {/* Левая часть: Лого и Назад */}
@@ -146,10 +146,9 @@ export default function App() {
             {/* Выпадающее меню */}
             {dropdownOpen && (
               <div className="dropdown-menu">
-                <div className="dropdown-item" onClick={goToProfile}>👤 Профиль</div>
-                <div className="dropdown-item" onClick={goToActiveGame}>🎮 Активная игра</div>
-                <div className="dropdown-item" onClick={goToHistory}>📜 История игр</div>
-                <div className="dropdown-item" onClick={goToRooms}>🏰 Все комнаты</div>
+                <div className="dropdown-item" onClick={goToProfile}>   Профиль</div>
+                <div className="dropdown-item" onClick={goToActiveGame}>   Активная игра</div>
+                <div className="dropdown-item" onClick={goToHistory}>   История игр</div>
                 <div className="dropdown-divider"></div>
                 <div className="dropdown-item logout" onClick={logout}>🚪 Выйти</div>
               </div>
@@ -179,7 +178,7 @@ export default function App() {
       )}
 
       {/* ОСНОВНОЙ КОНТЕНТ (Роутинг) */}
-      <div className="main-content">
+      <div className={`main-content ${selectedRoomId ? 'main-content-room' : ''}`}>
         {currentView === 'profile' ? (
           <ProfilePage />
         ) : currentView === 'activeGame' ? (
