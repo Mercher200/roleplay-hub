@@ -56,30 +56,48 @@ export default function RoomPage({ roomId, onBack }) {
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const mapContainerRef = useRef(null);
-
+  
+  // Автоматическое определение пропорций карты
+  
   // Автоматическое определение пропорций карты
   const [mapAspectRatio, setMapAspectRatio] = useState(1);
 
+  const gridAspectRatio =
+    room?.gridCols > 0 && room?.gridRows > 0
+      ? room.gridCols / room.gridRows
+      : 1;
+
   useEffect(() => {
-    if (!room?.mapImageUrl) {
-      setMapAspectRatio(1);
-      return;
-    }
+    let cancelled = false;
+
+    // Сначала устанавливаем пропорции матрицы
+    setMapAspectRatio(gridAspectRatio);
+
+    if (!room?.mapImageUrl) return;
 
     const img = new Image();
 
     img.onload = () => {
-      if (img.naturalWidth && img.naturalHeight) {
+      if (!cancelled && img.naturalWidth && img.naturalHeight) {
         setMapAspectRatio(img.naturalWidth / img.naturalHeight);
+      }
+    };
+
+    img.onerror = () => {
+      if (!cancelled) {
+        setMapAspectRatio(gridAspectRatio);
       }
     };
 
     img.src = room.mapImageUrl;
 
     return () => {
+      cancelled = true;
       img.onload = null;
+      img.onerror = null;
     };
-  }, [room?.mapImageUrl]);
+  }, [room?.mapImageUrl, gridAspectRatio]);
+
 
   const [selectedCharId, setSelectedCharId] = useState(null);
 
@@ -612,9 +630,9 @@ if (!isJoined) {
               <div style={{
                 position: 'relative',
                 zIndex: 2,
-                width: `min(100%, calc((100vh - 150px) * ${mapAspectRatio}))`,
+                width: `min(100%, calc((100vh - 150px) * ${gridAspectRatio}))`,
                 height: 'auto',
-                aspectRatio: `${mapAspectRatio}`,
+                aspectRatio: `${gridAspectRatio}`,
                 maxWidth: '100%',
                 maxHeight: '100%',
                 flexShrink: 0,
@@ -733,7 +751,7 @@ if (!isJoined) {
                   })
                 ))}
               </div>
-              <svg viewBox="0 0 100 100" style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 10 }}>
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 10 }}>
                 {gameState.pendingMove && (
                   <>
                     {(() => {
