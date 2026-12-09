@@ -9,7 +9,8 @@ const { requireAuth } = require('../middleware/auth');
 const { requireRoomGM } = require('../middleware/roomAccess');
 const { archiveGame } = require('../utils/archiveGame');
 const { getIo } = require('../socket');
-
+const Message = require('../models/mongo/Message');
+const { isMongoReady } = require('../mongo');
 const router = express.Router();
 const SALT_ROUNDS = 10;
 
@@ -299,17 +300,35 @@ router.patch('/:id/reopen', requireAuth, requireRoomGM, async (req, res, next) =
 // DELETE /api/rooms/:id
 router.delete('/:id', requireAuth, requireRoomGM, async (req, res, next) => {
   try {
-    const count = await Character.count({ where: { roomId: req.room.id } });
-    if (count > 0) throw new HttpError(409, 'Нельзя удалить комнату с персонажами');
-    
+    const count = await Character.count({
+      where: { roomId: req.room.id }
+    });
+
+    if (count > 0) {
+      throw new HttpError(409, 'Нельзя удалить комнату с персонажами');
+    }
     const roomId = req.room.id;
+    if (!isMongoReady()) {
+      throw new HttpError(
+        503,
+        'MongoDB недоступна. Комната не удалена, попробуйте позже.'
+      );
+    }
+
+    const result = await Message.deleteMany({ roomId });
+
+    console.log(
+      `Удалена комната ${roomId}. Удалено сообщений: ${result.deletedCount}`
+    );
+
     await req.room.destroy();
-    
     const io = getIo();
     if (io) io.emit('roomDeleted', roomId);
-    
+
     res.status(204).send();
-  } catch (e) { next(e); }
+  } catch (e) {
+    next(e);
+  }
 });
 
 // ==========================================
