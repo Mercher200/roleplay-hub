@@ -6,7 +6,7 @@ import { useAuth } from '../contexts/AuthContext';
 import DiceSelector from './DiceSelector';
 import Dice3D from './Dice3D'; // Импортируем кубик
 
-export default function RoomChat({ roomId, canRollDice = true, onGameRoll }) {
+export default function RoomChat({ roomId, canRollDice = true, onGameRoll, rollCharacterId = null }) {
   const { user } = useAuth();
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -71,7 +71,7 @@ export default function RoomChat({ roomId, canRollDice = true, onGameRoll }) {
     const diceString = `${diceCount}d${diceType}`;
     setSending(true);
 
-    socket.emit('rollDice', { roomId, dice: diceString }, (response) => {
+    socket.emit('rollDice', { roomId, dice: diceString, characterId: rollCharacterId || undefined }, (response) => {
       setSending(false);
       if (!response.success) {
         setSocketError(response.error);
@@ -97,32 +97,18 @@ export default function RoomChat({ roomId, canRollDice = true, onGameRoll }) {
           
           {messages.map((m) => {
             if (m.type === 'roll') {
-              const r = m.rollResult;
-              // Если кубик еще крутится — показываем анимацию
-              if (r.isRolling) {
-                return (
-                  <div key={m._id} className="chat-message chat-roll" style={{ textAlign: 'center', padding: '20px' }}>
-                    <div className="chat-meta">{m.username} бросает {r.dice}...</div>
-                    <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', marginTop: '10px' }}>
-                      {/* Для простоты анимируем один кубик, но можно зациклить для нескольких */}
-                      <Dice3D result={1} type={parseInt(r.dice.split('d')[1]) || 6} /> 
-                    </div>
-                  </div>
-                );
-              }
-              // Когда кубик остановился — показываем результат
+              const r = m.rollResult || {};
+              const sides = Number(r.sides) || Number(String(r.dice || 'd6').split('d')[1]) || 6;
+              const values = Array.isArray(r.rolls) && r.rolls.length ? r.rolls : Array.from({ length: Number(r.count) || 1 }, () => 1);
               return (
-                <div key={m._id} className="chat-message chat-roll">
-                  <div className="chat-meta">{m.username} · {formatTime(m.createdAt)}</div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '5px' }}>
-                    <div style={{ transform: 'scale(0.8)' }}>
-                      {/* Показываем кубик с выпавшим числом */}
-                      <Dice3D result={r.rolls[0] || 1} type={parseInt(r.dice.split('d')[1]) || 6} />
-                    </div>
-                    <div>
-                      🎲 <b>{m.username}</b> бросил <code>{r.dice}</code>: [{r.rolls.join(', ')}] = <b style={{ fontSize: '18px', color: 'var(--accent)' }}>{r.total}</b>
-                    </div>
+                <div key={m._id} className="chat-message chat-roll" style={{ textAlign: 'center', padding: '14px 12px' }}>
+                  <div className="chat-meta">{m.username} {r.isRolling ? `бросает ${r.dice}...` : `· ${formatTime(m.createdAt)}`}</div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+                    {values.map((value, index) => (
+                      <Dice3D key={`${m._id}-${index}`} result={value} type={sides} size={88} animateKey={`${m._id}-${index}`} isRolling={Boolean(r.isRolling)} />
+                    ))}
                   </div>
+                  {!r.isRolling && <div style={{ marginTop: 4 }}>🎲 <code>{r.dice}</code>: [{values.join(', ')}] = <b style={{ fontSize: '19px', color: 'var(--accent)' }}>{r.total}</b></div>}
                 </div>
               );
             }

@@ -6,6 +6,7 @@ import api, {
   joinRoom, leaveRoom, fetchMessages, assignCharacter, extractError,
 } from '../api';
 import RoomChat from '../components/RoomChat';
+import Dice3D from '../components/Dice3D';
 import socket from '../socket';
 import DiceSelector from '../components/DiceSelector';
 import GameSummaryModal from '../components/GameSummaryModal';
@@ -84,6 +85,7 @@ export default function RoomPage({ roomId, onBack }) {
 
   // Мини-чат в сайдбаре
   const [sidebarMsg, setSidebarMsg] = useState('');
+  const [selectedNpcId, setSelectedNpcId] = useState('');
   const [recentMsgs, setRecentMsgs] = useState([]); 
   const [dismissedMsgs, setDismissedMsgs] = useState([]);
 
@@ -96,7 +98,8 @@ export default function RoomPage({ roomId, onBack }) {
   const myCharId = myParticipant?.characterId;
 
   const gameState = room?.gameState || {};
-  const isMyTurn = gameState.activePlayerId === user?.id;
+  const isMyTurn = Number(gameState.activePlayerId) === Number(user?.id);
+  const activeTurnCharacterId = room?.participants?.find(p => Number(p.user?.id) === Number(gameState.activePlayerId))?.characterId || null;
 
   
 const loadRoom = async () => {
@@ -183,7 +186,10 @@ const loadRoom = async () => {
     };
     
     const handleNewMessage = (msg) => {
-      setRecentMsgs(prev => [...prev.slice(-14), msg]); 
+      setRecentMsgs(prev => [...prev.slice(-14), msg]);
+    };
+    const handleMessageUpdated = (updatedMsg) => {
+      setRecentMsgs(prev => prev.map(msg => msg._id === updatedMsg._id ? updatedMsg : msg));
     };
 
     socket.on('roomUpdated', onRoomUpdated);
@@ -192,6 +198,7 @@ const loadRoom = async () => {
     socket.on('characterDeleted', onCharDeleted);
     socket.on('roomDeleted', handleRoomDeleted);
     socket.on('newMessage', handleNewMessage);
+    socket.on('messageUpdated', handleMessageUpdated);
 
     return () => {
       socket.off('roomUpdated', onRoomUpdated);
@@ -200,6 +207,7 @@ const loadRoom = async () => {
       socket.off('characterDeleted', onCharDeleted);
       socket.off('roomDeleted', handleRoomDeleted);
       socket.off('newMessage', handleNewMessage);
+      socket.off('messageUpdated', handleMessageUpdated);
     };
   }, [roomId, onBack, user, gameSummary]); // <--- Добавь gameSummary в зависимости
 
@@ -252,13 +260,31 @@ const loadRoom = async () => {
     try { await sendGameAction('propose-move'); } catch (err) { alert(extractError(err)); }
   };
 
-  const handleRollDice = async () => {
+  const handleRollDice = () => {
     const diceString = `${gameDiceCount}d${gameDiceType}`;
-    try {
-      const res = await api.post(`/rooms/${roomId}/roll`, { dice: diceString });
-      const { data } = await api.patch(`/rooms/${roomId}/game-state`, { action: 'submit-roll', payload: { rollResult: res.data.rollResult } });
-      setRoom(prev => ({ ...prev, gameState: data }));
-    } catch (err) { alert(extractError(err)); }
+    if (!socket.connected) {
+      alert('Нет соединения с игровым сервером. Попробуйте ещё раз.');
+      return;
+    }
+
+    // Один и тот же серверный бросок одновременно попадает в чат,
+    // анимацию над персонажем на карте и состояние игрового хода.
+    const rollCharacterId = isGM ? activeTurnCharacterId : myCharId;
+    socket.emit('rollDice', { roomId: Number(roomId), dice: diceString, characterId: rollCharacterId || undefined }, async (response) => {
+      if (!response?.success) {
+        alert(response?.error || 'Не удалось бросить кубик');
+        return;
+      }
+      try {
+        const { data } = await api.patch(`/rooms/${roomId}/game-state`, {
+          action: 'submit-roll',
+          payload: { rollResult: response.message.rollResult }
+        });
+        setRoom(prev => ({ ...prev, gameState: data }));
+      } catch (err) {
+        alert(extractError(err));
+      }
+    });
   };
 
   const sendGameAction = async (action, payload = {}) => {
@@ -272,7 +298,11 @@ const loadRoom = async () => {
   const handleSidebarSend = (e) => {
     e.preventDefault();
     if (!sidebarMsg.trim() || !socket.connected) return;
-    socket.emit('chatMessage', { roomId, text: sidebarMsg.trim() });
+    socket.emit('chatMessage', {
+      roomId: Number(roomId),
+      text: sidebarMsg.trim(),
+      ...(isGM && selectedNpcId ? { characterId: Number(selectedNpcId) } : {})
+    });
     setSidebarMsg('');
   };
 
@@ -406,7 +436,7 @@ if (!isJoined) {
            <h2>👥 Участники</h2>
            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
              <div style={{ display: 'flex', alignItems: 'center', gap: '15px', background: 'var(--panel-2)', padding: '10px 15px', borderRadius: '8px', border: '1px solid var(--accent)' }}>
-               <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px' }}>👑</div>
+               <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px', overflow: 'hidden', flexShrink: 0 }}>{room.gameMaster?.avatarUrl ? <img src={room.gameMaster.avatarUrl} alt={room.gameMaster.username} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : '👑'}</div>
                <div><b style={{ color: 'var(--accent)' }}>{room.gameMaster?.username}</b><div style={{ fontSize: '12px', color: 'var(--muted)' }}>Гейм-Мастер</div></div>
              </div>
              {playersList.map((p, idx) => {
@@ -414,7 +444,7 @@ if (!isJoined) {
                return (
                  <div key={idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(255,255,255,0.03)', padding: '10px 15px', borderRadius: '8px', border: '1px solid var(--border)' }}>
                    <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-                     <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px' }}>⚔️</div>
+                     <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px', overflow: 'hidden', flexShrink: 0 }}>{p.user?.avatarUrl ? <img src={p.user.avatarUrl} alt={p.user.username} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : '⚔️'}</div>
                      <div><b>{p.user?.username}</b><div style={{ fontSize: '12px', color: 'var(--muted)' }}>Игрок {pChar ? `(${pChar.name})` : '(Выбирает)'}</div></div>
                    </div>
                    {isGM && <button className="btn btn-small btn-danger" onClick={async () => { if(window.confirm(`Кикнуть?`)){ await api.delete(`/rooms/${roomId}/participants/${p.user.id}`).catch(e=>alert(extractError(e))); } }}>Кикнуть</button>}
@@ -490,7 +520,7 @@ if (!isJoined) {
                 backgroundPosition: 'center',
                 backgroundRepeat: 'no-repeat',
                 borderRadius: '8px',
-                overflow: 'hidden',
+                overflow: 'visible',
                 border: '2px solid var(--accent)',
                 boxShadow: '0 0 30px rgba(0,0,0,0.8)',
                 transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
@@ -505,9 +535,14 @@ if (!isJoined) {
                     return (
                       <div key={`${x}-${y}`} onClick={() => handleCellClick(x, y)} style={{ border: '1px solid rgba(255,255,255,0.15)', position: 'relative' }}>
                         {charsHere.map(c => {
-                          const owner = room.participants?.find(p => p.characterId === c.id);
-                          const lastMsg = owner ? recentMsgs.filter(m => m.type === 'chat' && m.username === owner.user.username).slice(-1)[0] : null;
+                          const owner = room.participants?.find(p => Number(p.characterId) === Number(c.id));
+                          const lastMsg = recentMsgs.filter(m => {
+                            if (m.type !== 'chat' && m.type !== 'roll') return false;
+                            if (m.characterId !== undefined && m.characterId !== null) return Number(m.characterId) === Number(c.id);
+                            return !c.isNpc && owner && Number(m.userId) === Number(owner.user?.id);
+                          }).slice(-1)[0];
                           const isDismissed = lastMsg && dismissedMsgs.includes(lastMsg._id);
+                          const messageAvatar = lastMsg?.avatarUrl || (lastMsg?.characterId ? c.avatarUrl : owner?.user?.avatarUrl) || (Number(lastMsg?.userId) === Number(room.gameMasterId) ? room.gameMaster?.avatarUrl : null);
 
                           const heroHue = (c.id * 137.5) % 360; 
                           const heroColor = `hsl(${heroHue}, 30%, 45%)`; 
@@ -519,8 +554,15 @@ if (!isJoined) {
 
                           return (
                             <div key={c.id} style={{ 
-                              position: 'absolute', top: '2px', left: '2px', right: '2px', bottom: '2px', 
-                              zIndex: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' 
+                              position: 'absolute',
+                              top: '2px',
+                              left: '2px',
+                              right: '2px',
+                              bottom: '2px',
+                              zIndex: lastMsg && !isDismissed ? 50 : 10,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
                             }}>
                               
                               {/* ФИШКА ПЕРСОНАЖА */}
@@ -544,33 +586,40 @@ if (!isJoined) {
 
                               {/* ВСПЛЫВАЮЩЕЕ СООБЩЕНИЕ */}
                               {lastMsg && !isDismissed && (
-                                <div 
+                                <div
                                   onClick={(e) => handleDismissMsg(e, lastMsg._id)}
                                   style={{
-                                    position: 'absolute', bottom: '130%', left: '50%', transform: 'translateX(-50%)',
-                                    background: 'var(--panel)', color: 'var(--text)', padding: '6px 10px',
-                                    borderRadius: '8px', border: `2px solid ${isNpc ? '#ef4444' : 'var(--accent)'}`,
-                                    boxShadow: '0 5px 15px rgba(0,0,0,0.5)', whiteSpace: 'nowrap', fontSize: '12px',
-                                    fontWeight: 'normal', display: 'flex', alignItems: 'center', gap: '8px',
-                                    cursor: 'pointer', zIndex: 100
+                                    position: 'absolute', bottom: '135%', left: '50%', transform: 'translateX(-50%)',
+                                    width: lastMsg.type === 'roll' ? 'min(270px, 72vw)' : 'min(250px, 72vw)',
+                                    background: 'rgba(15,23,42,.97)', color: '#f8fafc', padding: '10px 12px',
+                                    borderRadius: '12px', border: `2px solid ${lastMsg.characterId ? '#ef4444' : 'var(--accent)'}`,
+                                    boxShadow: '0 8px 24px rgba(0,0,0,.65)', whiteSpace: 'normal', fontSize: '14px',
+                                    fontWeight: 'normal', display: 'flex', flexDirection: 'column', gap: '7px',
+                                    cursor: 'pointer', zIndex: 9999, textAlign: 'left'
                                   }}
                                 >
-                                  {lastMsg.type === 'roll' && lastMsg.rollResult?.isRolling ? (
-                                    <div style={{ transform: 'scale(0.6)', transformOrigin: 'center center', margin: '-10px 0' }}>
-                                      <Dice3D result={1} type={parseInt(lastMsg.rollResult.dice.split('d')[1]) || 6} />
+                                  <div style={{display:'flex',alignItems:'center',gap:8,minWidth:0}}>
+                                    <div style={{width:34,height:34,borderRadius:'50%',overflow:'hidden',flex:'0 0 34px',border:'2px solid var(--accent)',background:'#334155',display:'flex',alignItems:'center',justifyContent:'center',fontWeight:800}}>
+                                      {messageAvatar
+                                        ? <img src={messageAvatar} alt="" style={{width:'100%',height:'100%',objectFit:'cover'}} />
+                                        : (lastMsg.username || c.name || '?').slice(0,1).toUpperCase()}
                                     </div>
-                                  ) : lastMsg.type === 'roll' ? (
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                                      <div style={{ transform: 'scale(0.6)', transformOrigin: 'center center', margin: '-10px 0' }}>
-                                        <Dice3D result={lastMsg.rollResult.rolls[0] || 1} type={parseInt(lastMsg.rollResult.dice.split('d')[1]) || 6} />
+                                    <b style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',fontSize:13}}>{lastMsg.username || c.name}</b>
+                                    <span style={{marginLeft:'auto',color:'var(--danger)',fontSize:16,lineHeight:1}}>✕</span>
+                                  </div>
+                                  {lastMsg.type === 'roll' ? (() => {
+                                    const roll = lastMsg.rollResult || {};
+                                    const sides = Number(roll.sides) || Number(String(roll.dice || 'd6').split('d')[1]) || 6;
+                                    const values = Array.isArray(roll.rolls) && roll.rolls.length ? roll.rolls : Array.from({length:Number(roll.count)||1},()=>1);
+                                    return <>
+                                      <div style={{fontSize:12,color:'#cbd5e1'}}>{roll.isRolling ? `Бросает ${roll.dice}…` : `Бросок ${roll.dice}`}</div>
+                                      <div style={{display:'flex',justifyContent:'center',alignItems:'center',flexWrap:'wrap',gap:2,margin:'-3px 0'}}>
+                                        {values.map((value,index)=><Dice3D key={`${lastMsg._id}-${index}`} result={value} type={sides} size={68} animateKey={`${lastMsg._id}-${index}`} isRolling={Boolean(roll.isRolling)} />)}
                                       </div>
-                                      <span>🎲 {lastMsg.rollResult.total}</span>
-                                    </div>
-                                  ) : (
-                                    lastMsg.text
-                                  )}
-                                  <span style={{ color: 'var(--danger)', fontSize: '14px', lineHeight: 1 }}>✕</span>
-                                  <div style={{ position: 'absolute', top: '100%', left: '50%', marginLeft: '-6px', width: 0, height: 0, borderLeft: '6px solid transparent', borderRight: '6px solid transparent', borderTop: `6px solid ${isNpc ? '#ef4444' : 'var(--accent)'}` }}></div>
+                                      {!roll.isRolling && <div style={{textAlign:'center',fontWeight:800,color:'var(--accent)'}}>[{values.join(', ')}] = {roll.total}</div>}
+                                    </>;
+                                  })() : <div style={{lineHeight:1.35,overflowWrap:'anywhere'}}>{lastMsg.text}</div>}
+                                  <div style={{position:'absolute',top:'100%',left:'50%',marginLeft:'-7px',width:0,height:0,borderLeft:'7px solid transparent',borderRight:'7px solid transparent',borderTop:`7px solid ${lastMsg.characterId ? '#ef4444' : 'var(--accent)'}`}} />
                                 </div>
                               )}
                             </div>
@@ -778,14 +827,25 @@ if (!isJoined) {
             </div>
 
             <form onSubmit={handleSidebarSend} style={{ borderTop: '1px solid var(--border)', paddingTop: '15px' }}>
+              {isGM && (
+                <select
+                  value={selectedNpcId}
+                  onChange={e => setSelectedNpcId(e.target.value)}
+                  style={{ width: '100%', marginBottom: 8, padding: '8px', background: 'var(--panel-2)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 6 }}
+                >
+                  <option value="">Говорить от своего имени</option>
+                  {npcs.map(npc => <option key={npc.id} value={npc.id}>От имени: {npc.name}</option>)}
+                </select>
+              )}
               <div style={{ display: 'flex', gap: '5px' }}>
-                <input 
-                  placeholder="Сказать что-то..." 
-                  value={sidebarMsg} 
-                  onChange={e => setSidebarMsg(e.target.value)} 
+                <input
+                  placeholder={isGM && selectedNpcId ? `Сообщение от имени ${npcs.find(n => String(n.id) === selectedNpcId)?.name || 'NPC'}...` : 'Сказать что-то...'}
+                  value={sidebarMsg}
+                  onChange={e => setSidebarMsg(e.target.value)}
+                  maxLength={1000}
                   style={{ flex: 1, padding: '8px' }}
                 />
-                <button className="btn btn-small" type="submit" disabled={!sidebarMsg.trim()}>➤</button>
+                <button className="btn btn-small" type="submit" disabled={!sidebarMsg.trim() || !socket.connected}>➤</button>
               </div>
             </form>
 
@@ -796,7 +856,8 @@ if (!isJoined) {
       {activeTab === 'chat' && (
         <RoomChat 
           roomId={room.id} 
-          canRollDice={isGM || (isMyTurn && gameState.pendingMove?.status === 'needs_dice')} 
+          canRollDice={isGM || (isMyTurn && gameState.pendingMove?.status === 'needs_dice')}
+          rollCharacterId={isGM ? activeTurnCharacterId : myCharId}
           onGameRoll={async (rollResult) => {
             if (isMyTurn && gameState.pendingMove?.status === 'needs_dice') {
               await sendGameAction('submit-roll', { rollResult });

@@ -34,12 +34,23 @@ async function broadcastRoomUpdate(roomId) {
   try {
     const room = await Room.findByPk(roomId, {
       include: [
-        { model: User, as: 'gameMaster', attributes: ['id', 'username'] },
-        { model: Character, as: 'characters' }, // Добавляем персонажей, чтобы обновлялись карточки
-        { 
-          model: RoomParticipant, 
-          as: 'participants', 
-          include: [{ model: User, as: 'user', attributes: ['id', 'username'] }] 
+        {
+          model: User,
+          as: 'gameMaster',
+          attributes: ['id', 'username', 'avatarUrl']
+        },
+        {
+          model: Character,
+          as: 'characters'
+        },
+        {
+          model: RoomParticipant,
+          as: 'participants',
+          include: [{
+            model: User,
+            as: 'user',
+            attributes: ['id', 'username', 'avatarUrl']
+          }]
         }
       ]
     });

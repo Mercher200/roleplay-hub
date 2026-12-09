@@ -722,3 +722,612 @@ input[type="range"]::-webkit-slider-thumb:hover {
 .stats-help-box li {
   margin-bottom: 4px;
 }
+
+
+/* =========================================
+   СОЗДАНИЕ КОМНАТЫ — ШАГ 2
+   ========================================= */
+
+.create-characters-step {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+}
+
+/* Выбор героя или NPC */
+
+.character-type-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.character-type-option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  text-align: left;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: .18s ease;
+}
+
+.character-type-option:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.character-type-option.active.hero-option {
+  border-color: var(--accent);
+  background: rgba(38, 198, 218, .12);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.character-type-option.active.npc-option {
+  border-color: var(--warning);
+  background: rgba(251, 191, 36, .10);
+  box-shadow: inset 0 0 0 1px var(--warning);
+}
+
+.character-type-icon {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: rgba(255,255,255,.07);
+  font-size: 22px;
+}
+
+.character-type-option strong,
+.character-type-option small {
+  display: block;
+}
+
+.character-type-option strong {
+  font-size: 15px;
+}
+
+.character-type-option small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Редактор персонажа */
+
+.character-editor {
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(0,0,0,.14);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.character-editor-heading,
+.abilities-heading,
+.created-characters-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.character-editor-heading h3,
+.abilities-heading h3,
+.created-characters-heading h3 {
+  font-size: 16px;
+}
+
+.character-editor-heading p,
+.abilities-heading p,
+.created-characters-heading p {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 3px;
+}
+
+.character-kind-badge {
+  border-radius: 20px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.character-kind-badge.hero {
+  color: var(--accent);
+  background: rgba(38,198,218,.12);
+}
+
+.character-kind-badge.npc {
+  color: var(--warning);
+  background: rgba(251,191,36,.12);
+}
+
+.character-basic-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.character-editor textarea {
+  resize: vertical;
+  min-height: 58px;
+}
+
+/* Характеристики — сохраняем привычный стиль */
+
+.abilities-heading {
+  padding-top: 5px;
+}
+
+.abilities-heading > span {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(38,198,218,.1);
+  padding: 6px 9px;
+  border-radius: 7px;
+}
+
+.character-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+}
+
+.character-stats-grid .slider-block {
+  min-width: 0;
+}
+
+.character-stats-grid .slider-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.character-stats-grid .slider-header strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.character-stats-grid input[type="range"] {
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.add-character-btn {
+  width: 100%;
+  margin-top: 2px;
+}
+
+/* Список созданных персонажей */
+
+.created-characters {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.character-total {
+  min-width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--accent);
+  background: rgba(38,198,218,.12);
+  font-weight: 700;
+}
+
+.created-character-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.created-character-group {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(0,0,0,.12);
+}
+
+.created-character-group.hero {
+  border-top: 2px solid var(--accent);
+}
+
+.created-character-group.npc {
+  border-top: 2px solid var(--warning);
+}
+
+.created-character-group h4,
+.placement-character-group h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.created-character-group h4 small,
+.placement-character-group h4 small {
+  margin-left: auto;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.empty-character-group,
+.placement-empty {
+  padding: 12px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.created-character-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px;
+  margin-top: 7px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  min-width: 0;
+}
+
+.created-character-avatar,
+.placement-avatar {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(255,255,255,.08);
+  font-size: 18px;
+}
+
+.created-character-avatar img,
+.placement-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.created-character-info,
+.placement-character-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.created-character-info strong,
+.placement-character-name strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.created-character-info small,
+.placement-character-name small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.remove-character-btn {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--danger);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.remove-character-btn:hover {
+  background: rgba(248,113,113,.12);
+}
+
+
+/* =========================================
+   СОЗДАНИЕ КОМНАТЫ — ШАГ 3
+   ========================================= */
+
+.placement-step {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+}
+
+.placement-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 285px;
+  gap: 18px;
+  align-items: start;
+}
+
+.map-editor {
+  min-width: 0;
+}
+
+.map-settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px 88px;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.map-dimension-field {
+  min-width: 0;
+}
+
+.map-placement-hint {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  color: var(--muted);
+  background: rgba(255,255,255,.04);
+  font-size: 12px;
+}
+
+.map-placement-hint strong {
+  color: var(--accent);
+  margin-right: 4px;
+}
+
+/* Карта */
+
+.placement-map-frame {
+  width: 100%;
+  max-height: 64vh;
+  overflow: auto;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #080d18;
+}
+
+.placement-map {
+  position: relative;
+  width: 100%;
+  min-width: 320px;
+  background-color: #111827;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.placement-map-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  width: 100%;
+  height: 100%;
+}
+
+.placement-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 1px;
+  border: 1px solid rgba(255,255,255,.22);
+  background: rgba(5,10,20,.04);
+  cursor: default;
+}
+
+.placement-cell.selectable {
+  cursor: crosshair;
+}
+
+.placement-cell.selectable:hover {
+  background: rgba(38,198,218,.24);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* Иконки персонажей на карте */
+
+.map-character-token {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: min(82%, 42px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 2px solid;
+  border-radius: 50%;
+  box-shadow: 0 2px 8px rgba(0,0,0,.8);
+  font-size: clamp(11px, 1.5vw, 21px);
+}
+
+.map-character-token.hero {
+  border-color: #26c6da;
+  background: #164e63;
+}
+
+.map-character-token.npc {
+  border-color: #fbbf24;
+  background: #78350f;
+}
+
+.map-character-token img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Панель выбора персонажей */
+
+.placement-sidebar {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(0,0,0,.16);
+}
+
+.placement-sidebar-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.placement-sidebar-heading h3 {
+  font-size: 16px;
+}
+
+.placement-sidebar-heading p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.placement-sidebar-heading > span {
+  color: var(--success);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.placement-character-group {
+  margin-top: 14px;
+}
+
+.placement-character-group.hero h4 {
+  color: var(--accent);
+}
+
+.placement-character-group.npc h4 {
+  color: var(--warning);
+}
+
+.placement-character {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px;
+  margin-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.placement-character:hover {
+  border-color: var(--accent);
+}
+
+.placement-character.selected {
+  border-color: var(--accent);
+  background: rgba(38,198,218,.15);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.placement-character.placed .placement-status {
+  color: var(--success);
+}
+
+.placement-status {
+  color: var(--warning);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+
+/* =========================================
+   АДАПТИВНОСТЬ
+   ========================================= */
+
+@media (max-width: 850px) {
+  .placement-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .placement-sidebar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 12px;
+  }
+
+  .placement-sidebar-heading {
+    grid-column: 1 / -1;
+  }
+
+  .placement-character-group {
+    margin-top: 4px;
+  }
+
+  .placement-map-frame {
+    max-height: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .character-type-switch,
+  .created-character-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .character-basic-fields,
+  .character-stats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .map-settings-row {
+    grid-template-columns: 1fr 72px 72px;
+  }
+
+  .modal-content {
+    min-height: 0 !important;
+    max-height: 96vh;
+  }
+
+  .modal-body {
+    padding: 16px;
+  }
+
+  .modal-header {
+    padding: 16px;
+  }
+}
+.roleplay-dice-canvas canvas {
+  image-rendering: auto;
+  width: 100% !important;
+  height: 100% !important;
+}
