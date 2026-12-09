@@ -47,7 +47,7 @@ export default function Dice3D({
     >
       <DiceRenderer
         sides={sides}
-        color={0x1e293b}
+        color={0x075566}
         results={[safeResult]}
         isRolling={Boolean(isRolling)}
         animationMode={isRolling ? 'full' : 'none'}

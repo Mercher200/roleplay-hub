@@ -768,7 +768,7 @@ if (!isJoined) {
                                     return <>
                                       <div style={{fontSize:12,color:'#cbd5e1'}}>{roll.isRolling ? `Бросает ${roll.dice}…` : `Бросок ${roll.dice}`}</div>
                                       <div style={{display:'flex',justifyContent:'center',alignItems:'center',flexWrap:'wrap',gap:2,margin:'-3px 0'}}>
-                                        {values.map((value,index)=><Dice3D key={`${lastMsg._id}-${index}`} result={value} type={sides} size={68} animateKey={`${lastMsg._id}-${index}`} isRolling={Boolean(roll.isRolling)} />)}
+                                        {values.map((value,index)=><Dice3D key={`${lastMsg._id}-${index}`} result={value} type={sides} size={120} animateKey={`${lastMsg._id}-${index}`} isRolling={Boolean(roll.isRolling)} />)}
                                       </div>
                                       {!roll.isRolling && <div style={{textAlign:'center',fontWeight:800,color:'var(--accent)'}}>[{values.join(', ')}] = {roll.total}</div>}
                                     </>;

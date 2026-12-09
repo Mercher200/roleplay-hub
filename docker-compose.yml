@@ -1,52 +1,60 @@
-version: '3.8'
-
 services:
   db-postgres:
     image: postgres:15-alpine
     container_name: roleplay_postgres
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: roleplay_user
-      POSTGRES_PASSWORD: roleplay_pass
-      POSTGRES_DB: roleplay_hub
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U roleplay_user -d roleplay_hub"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   db-mongo:
     image: mongo:6
     container_name: roleplay_mongo
+    restart: unless-stopped
     volumes:
       - mongodata:/data/db
     healthcheck:
       test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+
   backend:
     build: ./server
     container_name: roleplay_backend
+    restart: unless-stopped
     environment:
-      - PORT=3000
-      - DB_HOST=db-postgres
-      - DB_PORT=5432
-      - DB_NAME=roleplay_hub
-      - DB_USER=roleplay_user
-      - DB_PASSWORD=roleplay_pass
-      - JWT_SECRET=super_secret_jwt_key
-      - MONGO_URI=mongodb://db-mongo:27017/roleplay_hub
+      NODE_ENV: development
+      PORT: 3000
+      DB_HOST: db-postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      MONGO_URI: mongodb://db-mongo:27017/roleplay_hub
+      CLIENT_ORIGINS: http://localhost,http://127.0.0.1
+    ports:
+      - "3000:3000"
     depends_on:
       db-postgres:
         condition: service_healthy
       db-mongo:
         condition: service_healthy
-    command: sh -c "npx sequelize-cli db:migrate && npx sequelize-cli db:seed:all && node server.js"
+    command: sh -c "npx sequelize-cli db:migrate && node server.js"
+
   frontend:
     build: ./client
     container_name: roleplay_frontend
+    restart: unless-stopped
     ports:
       - "80:80"
     depends_on:

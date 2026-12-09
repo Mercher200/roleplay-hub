@@ -110,7 +110,7 @@ export default function RoomChat({ roomId, canRollDice = true, onGameRoll, rollC
                   <div className="chat-meta">{m.username} {r.isRolling ? `бросает ${r.dice}...` : `· ${formatTime(m.createdAt)}`}</div>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
                     {values.map((value, index) => (
-                      <Dice3D key={`${m._id}-${index}`} result={value} type={sides} size={88} animateKey={`${m._id}-${index}`} isRolling={Boolean(r.isRolling)} />
+                      <Dice3D key={`${m._id}-${index}`} result={value} type={sides} size={150} animateKey={`${m._id}-${index}`} isRolling={Boolean(r.isRolling)} />
                     ))}
                   </div>
                   {!r.isRolling && <div style={{ marginTop: 4 }}>🎲 <code>{r.dice}</code>: [{values.join(', ')}] = <b style={{ fontSize: '19px', color: 'var(--accent)' }}>{r.total}</b></div>}
