@@ -413,79 +413,161 @@ if (!isJoined) {
   const isGmMsgDismissed = lastGmMsg && dismissedMsgs.includes(lastGmMsg._id);
 
   return (
-    <div style={{ width: '100%', margin: '0 auto', padding: '0 5px 5px 5px' }}>
+    <div className="room-page">
       
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '10px', borderBottom: '1px solid var(--border)', paddingBottom: '10px' }}>
-        <button className={`btn ${activeTab === 'info' ? '' : 'btn-secondary'}`} onClick={() => setActiveTab('info')}>ℹ️ О комнате</button>
-        <button className={`btn ${activeTab === 'game' ? '' : 'btn-secondary'}`} onClick={() => setActiveTab('game')}>⚔️ Игра</button>
-        <button className={`btn ${activeTab === 'chat' ? '' : 'btn-secondary'}`} onClick={() => setActiveTab('chat')}>💬 Чат</button>
-      </div>
+      <header className="room-page-header">
+        <nav className="room-tabs" aria-label="Разделы комнаты">
+          <button type="button" className={`btn room-tab ${activeTab === 'info' ? '' : 'btn-secondary'}`} onClick={() => setActiveTab('info')}>О комнате</button>
+          <button type="button" className={`btn room-tab ${activeTab === 'game' ? '' : 'btn-secondary'}`} onClick={() => setActiveTab('game')}>Игра</button>
+          <button type="button" className={`btn room-tab ${activeTab === 'chat' ? '' : 'btn-secondary'}`} onClick={() => setActiveTab('chat')}>Чат</button>
+        </nav>
+      </header>
 
-      {/* ==================== ВКЛАДКА 1: ИНФОРМАЦИЯ ==================== */}
+      {/* ВКЛАДКА: О КОМНАТЕ */}
       {activeTab === 'info' && (
-         <div>
-         <div className="panel">
-           <h2>📜 {room.name}</h2>
-           <div style={{ color: 'var(--muted)', fontSize: '13px', marginBottom: '15px' }}>
-             GM: <b style={{ color: 'var(--accent)' }}>{room.gameMaster?.username}</b> · {room.isPrivate ? '🔒 Закрытая' : '🌐 Открытая'}
-           </div>
-           <div style={{ whiteSpace: 'pre-wrap', fontSize: '15px', lineHeight: '1.6' }}>{room.scenario}</div>
-         </div>
+        <div className="room-info-layout">
+          <main className="room-info-main">
+            <section className="panel room-info-panel">
+              <div className="room-info-title">
+                <div>
+                  <span className="room-info-caption">ИНФОРМАЦИЯ О СЕССИИ</span>
+                  <h2>{room.name}</h2>
+                </div>
+                <span className={`room-visibility ${room.isPrivate ? 'private' : ''}`}>
+                  {room.isPrivate ? 'Закрытая' : 'Открытая'}
+                </span>
+              </div>
+              <div className="room-info-divider" />
+              <div className="room-scenario">
+                <h3>Описание приключения</h3>
+                <p>{room.scenario || 'Описание приключения не добавлено.'}</p>
+              </div>
+            </section>
 
-         <div className="panel">
-           <h2>👥 Участники</h2>
-           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-             <div style={{ display: 'flex', alignItems: 'center', gap: '15px', background: 'var(--panel-2)', padding: '10px 15px', borderRadius: '8px', border: '1px solid var(--accent)' }}>
-               <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px', overflow: 'hidden', flexShrink: 0 }}>{room.gameMaster?.avatarUrl ? <img src={room.gameMaster.avatarUrl} alt={room.gameMaster.username} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : '👑'}</div>
-               <div><b style={{ color: 'var(--accent)' }}>{room.gameMaster?.username}</b><div style={{ fontSize: '12px', color: 'var(--muted)' }}>Гейм-Мастер</div></div>
-             </div>
-             {playersList.map((p, idx) => {
-               const pChar = characters.find(c => c.id === p.characterId);
-               return (
-                 <div key={idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(255,255,255,0.03)', padding: '10px 15px', borderRadius: '8px', border: '1px solid var(--border)' }}>
-                   <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-                     <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px', overflow: 'hidden', flexShrink: 0 }}>{p.user?.avatarUrl ? <img src={p.user.avatarUrl} alt={p.user.username} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : '⚔️'}</div>
-                     <div><b>{p.user?.username}</b><div style={{ fontSize: '12px', color: 'var(--muted)' }}>Игрок {pChar ? `(${pChar.name})` : '(Выбирает)'}</div></div>
-                   </div>
-                   {isGM && <button className="btn btn-small btn-danger" onClick={async () => { if(window.confirm(`Кикнуть?`)){ await api.delete(`/rooms/${roomId}/participants/${p.user.id}`).catch(e=>alert(extractError(e))); } }}>Кикнуть</button>}
-                 </div>
-               );
-             })}
-           </div>
-         </div>
+            <section className="panel room-info-panel">
+              <div className="room-info-title">
+                <div>
+                  <span className="room-info-caption">СОСТАВ СЕССИИ</span>
+                  <h2>Участники</h2>
+                </div>
+                <span className="room-participant-count">{playersList.length + 1}</span>
+              </div>
+              <div className="room-info-divider" />
+              <div className="room-participants-list">
+                <div className="room-participant">
+                  <div className="room-participant-avatar gm-avatar">
+                    {room.gameMaster?.avatarUrl
+                      ? <img src={room.gameMaster.avatarUrl} alt={room.gameMaster.username || 'Гейм-мастер'} />
+                      : (room.gameMaster?.username?.charAt(0).toUpperCase() || 'G')}
+                  </div>
+                  <div className="room-participant-details">
+                    <strong>{room.gameMaster?.username || 'Гейм-мастер'}</strong>
+                    <span>Гейм-мастер</span>
+                  </div>
+                  <span className="room-role-badge">GM</span>
+                </div>
 
-         <div className="panel" style={{ background: 'rgba(251, 191, 36, 0.05)', borderColor: 'var(--warning)' }}>
-           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '15px' }}>
-             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-               <span style={{ fontSize: '24px' }}>⏱</span>
-               <div>
-                 <div style={{ fontSize: '12px', color: 'var(--muted)', textTransform: 'uppercase' }}>Время игры</div>
-                 <div style={{ color: timeLeft === 0 ? 'var(--danger)' : 'var(--warning)', fontWeight: 'bold', fontSize: '20px' }}>{timeLeft === 0 ? 'Время истекло' : `${timeLeft} мин.`}</div>
-               </div>
-             </div>
-             {isGM && (
-               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'var(--panel)', padding: '5px 10px', borderRadius: '8px', flexWrap: 'wrap' }}>
-                 <span style={{ color: 'var(--muted)', fontSize: '13px', marginRight: '5px' }}>Продлить:</span>
-                 <button className="btn btn-small btn-warning" onClick={() => handleExtend(15)}>+15</button>
-                 <button className="btn btn-small btn-warning" onClick={() => handleExtend(30)}>+30</button>
-                 <button className="btn btn-small btn-warning" onClick={() => handleExtend(60)}>+60</button>
-               </div>
-             )}
-             <div>
-               {isGM ? <button className="btn btn-danger" onClick={handleFinishGame} style={{ padding: '10px 20px' }}>🛑 Завершить игру</button> 
-                     : <button className="btn btn-danger" onClick={handleLeave} disabled={leaving} style={{ padding: '10px 20px' }}>🚶 Покинуть игру</button>}
-             </div>
-           </div>
-         </div>
-       </div>
+                {playersList.map((p) => {
+                  const pChar = characters.find(c => Number(c.id) === Number(p.characterId));
+                  return (
+                    <div key={p.user?.id || p.id} className="room-participant">
+                      <div className="room-participant-avatar">
+                        {p.user?.avatarUrl
+                          ? <img src={p.user.avatarUrl} alt={p.user.username || 'Игрок'} />
+                          : (p.user?.username?.charAt(0).toUpperCase() || 'U')}
+                      </div>
+                      <div className="room-participant-details">
+                        <strong>{p.user?.username || 'Игрок'}</strong>
+                        <span>{pChar ? `Герой: ${pChar.name}` : 'Персонаж не выбран'}</span>
+                      </div>
+                      <span className="room-role-badge player-badge">Игрок</span>
+                      {isGM && (
+                        <button
+                          type="button"
+                          className="room-kick-btn"
+                          onClick={async () => {
+                            if (window.confirm(`Удалить ${p.user?.username || 'игрока'} из комнаты?`)) {
+                              await api.delete(`/rooms/${roomId}/participants/${p.user.id}`)
+                                .catch(e => alert(extractError(e)));
+                            }
+                          }}
+                        >Удалить</button>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {playersList.length === 0 && (
+                  <div className="room-participants-empty">Пока никто не присоединился к игре.</div>
+                )}
+              </div>
+            </section>
+          </main>
+
+          <aside className="room-info-aside">
+            <section className="panel room-session-card">
+              <span className="room-info-caption">ОРГАНИЗАТОР</span>
+              <div className="room-gm-profile">
+                <div className="room-participant-avatar gm-avatar large">
+                  {room.gameMaster?.avatarUrl
+                    ? <img src={room.gameMaster.avatarUrl} alt={room.gameMaster.username || 'Гейм-мастер'} />
+                    : (room.gameMaster?.username?.charAt(0).toUpperCase() || 'G')}
+                </div>
+                <div>
+                  <strong>{room.gameMaster?.username || 'Гейм-мастер'}</strong>
+                  <span>Гейм-мастер</span>
+                </div>
+              </div>
+
+              <div className="room-info-divider" />
+              <span className="room-info-caption">СОСТОЯНИЕ СЕССИИ</span>
+              <div className="room-session-status">
+                <span className="room-status-dot" />
+                <strong>Комната активна</strong>
+              </div>
+
+              <div className="room-info-divider" />
+              <span className="room-info-caption">ВРЕМЯ ИГРЫ</span>
+              <div className={`room-time-value ${timeLeft === 0 ? 'expired' : ''}`}>
+                {timeLeft === 0 ? 'Время истекло' : `${timeLeft ?? '—'} мин.`}
+              </div>
+              {isGM && (
+                <div className="room-extend">
+                  <span>Продлить сессию</span>
+                  <div>
+                    <button type="button" onClick={() => handleExtend(15)}>+15 мин.</button>
+                    <button type="button" onClick={() => handleExtend(30)}>+30 мин.</button>
+                    <button type="button" onClick={() => handleExtend(60)}>+60 мин.</button>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <section className="panel room-danger-panel">
+              <span className="room-info-caption">УПРАВЛЕНИЕ СЕССИЕЙ</span>
+              {isGM ? (
+                <>
+                  <p>Завершение игры закроет текущую сессию.</p>
+                  <button type="button" className="room-danger-action" onClick={handleFinishGame}>Завершить игру</button>
+                </>
+              ) : (
+                <>
+                  <p>Вы можете покинуть текущую игровую сессию.</p>
+                  <button type="button" className="room-danger-action" onClick={handleLeave} disabled={leaving}>
+                    {leaving ? 'Выход...' : 'Покинуть комнату'}
+                  </button>
+                </>
+              )}
+            </section>
+          </aside>
+        </div>
       )}
 
       {/* ==================== ВКЛАДКА 2: ИГРА ==================== */}
       {activeTab === 'game' && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '15px', height: 'calc(100vh - 150px)' }}>
-          
+        <section className="room-game-layout">
           <div 
-            ref={mapContainerRef} className="panel" 
+            ref={mapContainerRef} className="panel room-map-panel" 
             style={{ flex: '1 1 600px', padding: 0, margin: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', overflow: 'hidden', position: 'relative', backgroundImage: room.mapImageUrl ? `url(${room.mapImageUrl})` : 'none', backgroundSize: 'cover', backgroundPosition: 'center', cursor: isDragging ? 'grabbing' : ((isMyTurn || isGM) && !gameState.pendingMove ? 'crosshair' : 'grab') }}
             onMouseDown={onMouseDown} onMouseMove={onMouseMove} onMouseUp={onMouseUp} onMouseLeave={onMouseUp}
           >
@@ -499,8 +581,7 @@ if (!isJoined) {
                 padding: '12px 25px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '15px',
                 boxShadow: '0 4px 20px rgba(0, 0, 0, 0.5)', border: '1px solid rgba(251, 191, 36, 0.3)', pointerEvents: 'auto'
               }}>
-                <span style={{ fontSize: '20px' }}>📜</span>
-                <span style={{ fontFamily: 'Georgia, serif', fontStyle: 'italic', fontSize: '16px', letterSpacing: '0.5px', textShadow: '0 2px 4px rgba(0,0,0,0.8)' }}>
+                <span style={{ fontFamily: 'inherit', fontStyle: 'normal', fontSize: '14px', letterSpacing: '0', textShadow: '0 2px 4px rgba(0,0,0,0.8)' }}>
                   "{lastGmMsg.text}"
                 </span>
                 <button onClick={(e) => handleDismissMsg(e, lastGmMsg._id)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '18px', color: 'var(--muted)', marginLeft: '10px' }}>✕</button>
@@ -580,7 +661,7 @@ if (!isJoined) {
                                 {c.avatarUrl ? (
                                   <img src={c.avatarUrl} alt={c.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                 ) : (
-                                  isNpc ? '👹' : c.name[0]
+                                  isNpc ? 'Н' : c.name[0]
                                 )}
                               </div>
 
@@ -701,10 +782,9 @@ if (!isJoined) {
             </div>
           </div>
 
-          <div className="panel" style={{ flex: '0 0 380px', margin: 0, maxHeight: '100%', display: 'flex', flexDirection: 'column', padding: '15px' }}>
-            
-            <div style={{ background: 'rgba(0,0,0,0.3)', padding: '15px', borderRadius: '8px', border: '1px solid var(--accent)', marginBottom: '15px' }}>
-              <h3 style={{ margin: '0 0 10px 0', color: 'var(--accent)' }}>Управление ходом</h3>
+          <aside className="panel room-game-sidebar">
+            <div className="room-turn-panel">
+              <h3>Управление ходом</h3>
               
               {isGM ? (
                 <div>
@@ -768,7 +848,7 @@ if (!isJoined) {
                       ) : gameState.pendingMove.status === 'needs_dice' ? (
                             <div style={{ marginTop: 10 }}>
                               <DiceSelector count={gameDiceCount} setCount={setGameDiceCount} type={gameDiceType} setType={setGameDiceType} />
-                              <button className="btn btn-small" style={{ width: '100%', marginTop: 8 }} onClick={handleRollDice}>🎲 Бросить</button>
+                              <button className="btn btn-small" style={{ width: '100%', marginTop: 8 }} onClick={handleRollDice}>Бросить</button>
                             </div>
                           ) : gameState.pendingMove.status === 'ready_for_approval' ? (
                         <p style={{ fontSize: '13px', color: 'var(--success)' }}>Выброшено: {gameState.diceResult?.total}. Ждем ГМа...</p>
@@ -792,41 +872,97 @@ if (!isJoined) {
               )}
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', marginBottom: '15px' }}>
-              <h3 style={{ color: 'var(--accent)', fontSize: '15px', marginBottom: 10, borderBottom: '1px solid var(--border)', paddingBottom: 5 }}>⚔️ Герои</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: 15 }}>
+            
+            <div className="room-game-characters">
+              <h3 className="character-group-title hero-title">⚔ Герои</h3>
+
+              <div className="character-mini-list">
                 {heroes.map(c => {
                   const owner = room.participants?.find(p => p.characterId === c.id);
+
                   return (
-                    <div key={c.id} style={{ padding: '10px', background: 'var(--panel-2)', borderRadius: '6px', borderLeft: '3px solid var(--success)', position: 'relative' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                        <b style={{ fontSize: '14px' }}>{c.name}</b>
-                        <button className="btn btn-secondary btn-small" onClick={() => setViewingCharInfo(c)}>ℹ️ Инфо</button>
+                    <div key={c.id} className="character-mini-card hero-card">
+                      <div className="character-mini-avatar">
+                        {c.avatarUrl ? (
+                          <img src={c.avatarUrl} alt={c.name} />
+                        ) : (
+                          c.name?.charAt(0).toUpperCase()
+                        )}
                       </div>
-                      <div style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                        Игрок: <b>{owner?.user?.username || 'Свободен'}</b>
+
+                      <div className="character-mini-info">
+                        <b>{c.name}</b>
+                        <span>Игрок: {owner?.user?.username || 'Свободен'}</span>
                       </div>
-                      {isGM && <button className="btn btn-small" style={{ width: '100%', marginTop: 8 }} onClick={() => setEditingChar(c)}>Редактировать</button>}
+
+                      <div className="character-mini-actions">
+                        <button
+                          className="character-info-icon"
+                          title="Информация о персонаже"
+                          aria-label="Информация о персонаже"
+                          onClick={() => setViewingCharInfo(c)}
+                        >
+                          ⓘ
+                        </button>
+
+                        {isGM && (
+                          <button
+                            className="btn btn-small btn-secondary"
+                            onClick={() => setEditingChar(c)}
+                          >
+                            Редактировать
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
               </div>
 
-              <h3 style={{ color: 'var(--warning)', fontSize: '15px', marginBottom: 10, borderBottom: '1px solid var(--border)', paddingBottom: 5 }}>👹 НПС</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <h3 className="character-group-title npc-title">👹 НПС</h3>
+
+              <div className="character-mini-list">
                 {npcs.map(c => (
-                  <div key={c.id} style={{ padding: '10px', background: 'var(--panel-2)', borderRadius: '6px', borderLeft: '3px solid var(--warning)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      <b style={{ fontSize: '14px' }}>{c.name}</b>
-                      <button className="btn btn-secondary btn-small" onClick={() => setViewingCharInfo(c)}>ℹ️ Инфо</button>
+                  <div key={c.id} className="character-mini-card npc-card">
+                    <div className="character-mini-avatar">
+                      {c.avatarUrl ? (
+                        <img src={c.avatarUrl} alt={c.name} />
+                      ) : (
+                        c.name?.charAt(0).toUpperCase()
+                      )}
                     </div>
-                    {isGM && <button className="btn btn-small" style={{ width: '100%' }} onClick={() => setEditingChar(c)}>Редактировать</button>}
+
+                    <div className="character-mini-info">
+                      <b>{c.name}</b>
+                      <span>Неигровой персонаж</span>
+                    </div>
+
+                    <div className="character-mini-actions">
+                      <button
+                        className="character-info-icon"
+                        title="Информация о персонаже"
+                        aria-label="Информация о персонаже"
+                        onClick={() => setViewingCharInfo(c)}
+                      >
+                        ⓘ
+                      </button>
+
+                      {isGM && (
+                        <button
+                          className="btn btn-small btn-secondary"
+                          onClick={() => setEditingChar(c)}
+                        >
+                          Редактировать
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
             </div>
 
-            <form onSubmit={handleSidebarSend} style={{ borderTop: '1px solid var(--border)', paddingTop: '15px' }}>
+
+            <form onSubmit={handleSidebarSend} className="room-sidebar-chat">
               {isGM && (
                 <select
                   value={selectedNpcId}
@@ -845,16 +981,16 @@ if (!isJoined) {
                   maxLength={1000}
                   style={{ flex: 1, padding: '8px' }}
                 />
-                <button className="btn btn-small" type="submit" disabled={!sidebarMsg.trim() || !socket.connected}>➤</button>
+                <button className="btn btn-small" type="submit" disabled={!sidebarMsg.trim() || !socket.connected}>Отправить</button>
               </div>
             </form>
-
-          </div>
-        </div>
+          </aside>
+        </section>
       )}
 
       {activeTab === 'chat' && (
-        <RoomChat 
+        <section className="room-chat-page">
+          <RoomChat 
           roomId={room.id} 
           canRollDice={isGM || (isMyTurn && gameState.pendingMove?.status === 'needs_dice')}
           rollCharacterId={isGM ? activeTurnCharacterId : myCharId}
@@ -863,7 +999,8 @@ if (!isJoined) {
               await sendGameAction('submit-roll', { rollResult });
             }
           }}
-        />
+          />
+        </section>
       )}
 
       {/* МОДАЛКА ИНФОРМАЦИИ О ПЕРСОНАЖЕ (ИСПРАВЛЕНА ВЫСОТА) */}
@@ -871,7 +1008,7 @@ if (!isJoined) {
         <div className="modal-overlay" onClick={() => setViewingCharInfo(null)}>
           <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 500, height: 'fit-content', minHeight: 'auto' }}>
             <div className="modal-header">
-              <h2>📜 {viewingCharInfo.name}</h2>
+              <h2>{viewingCharInfo.name}</h2>
               <button className="modal-close" onClick={() => setViewingCharInfo(null)}>×</button>
             </div>
             <div className="modal-body">
@@ -904,7 +1041,7 @@ if (!isJoined) {
         <div className="modal-overlay" onClick={() => setEditingChar(null)}>
           <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 650, minHeight: 'auto' }}>
             <div className="modal-header">
-              <h2>✏️ Редактирование: {editingChar.name}</h2>
+              <h2>Редактирование: {editingChar.name}</h2>
               <button className="modal-close" onClick={() => setEditingChar(null)}>×</button>
             </div>
             <form className="modal-body" onSubmit={handleSaveEdit}>

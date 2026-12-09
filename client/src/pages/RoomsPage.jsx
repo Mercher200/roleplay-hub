@@ -92,9 +92,6 @@ export default function RoomsPage({ onSelectRoom }) {
 
   return (
     <div>
-      <h1>🏰 Игровые комнаты</h1>
-      <p className="subtitle">Выберите активную сессию или создайте свою</p>
-
       {/* Панель поиска */}
       <div className="panel" style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
         <span style={{ fontSize: '20px' }}>🔍</span>

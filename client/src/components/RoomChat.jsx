@@ -85,7 +85,6 @@ export default function RoomChat({ roomId, canRollDice = true, onGameRoll, rollC
 
   return (
     <div className="panel">
-      <h2>💬 Чат комнаты</h2>
       {socketError && <div className="error">{socketError}</div>}
       {error && <div className="error">{error}</div>}
 
@@ -133,7 +132,13 @@ export default function RoomChat({ roomId, canRollDice = true, onGameRoll, rollC
       </form>
 
       <form className="chat-form" onSubmit={onRoll}>
-        <DiceSelector count={diceCount} setCount={setDiceCount} type={diceType} setType={setDiceType} />
+        <DiceSelector
+          count={diceCount}
+          setCount={setDiceCount}
+          type={diceType}
+          setType={setDiceType}
+          compact
+        />
         <button className="btn btn-secondary" type="submit" disabled={sending || !canRollDice} style={{ width: '100%', marginTop: '10px' }}>
           🎲 Бросить
         </button>
