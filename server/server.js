@@ -21,6 +21,7 @@ const { notFoundHandler, errorHandler } = require('./src/middleware/errors');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+app.set('trust proxy', 1);
 
 // ================= MIDDLEWARE =================
 const allowedOrigins = (process.env.CLIENT_ORIGINS || process.env.CLIENT_ORIGIN ||
@@ -50,6 +51,8 @@ app.use((req, res, next) => {
 });
 
 // ================= МАРШРУТЫ =================
+app.get('/', (req, res) => res.status(200).json({ name: 'RolePlay Hub API', status: 'ok' }));
+
 app.get('/api/health', async (req, res) => {
   try {
     await sequelize.authenticate();
@@ -109,7 +112,7 @@ app.use(errorHandler);
     setupSocket(server);
 
     // 5. Запускаем сервер
-    server.listen(PORT, () => {
+    server.listen(PORT, '0.0.0.0', () => {
       console.log(`RolePlay Hub server running on http://localhost:${PORT}`);
     });
   } catch (e) {

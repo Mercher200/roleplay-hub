@@ -1,4 +1,4 @@
-// config/config.js
+// Sequelize configuration. Neon requires TLS in production.
 require('dotenv').config();
 
 module.exports = {
@@ -14,7 +14,7 @@ module.exports = {
   test: {
     username: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME + '_test',
+    database: process.env.DB_NAME ? process.env.DB_NAME + '_test' : undefined,
     host: process.env.DB_HOST,
     port: Number(process.env.DB_PORT) || 5432,
     dialect: 'postgres',
@@ -24,5 +24,8 @@ module.exports = {
     use_env_variable: 'DATABASE_URL',
     dialect: 'postgres',
     logging: false,
+    dialectOptions: {
+      ssl: { require: true, rejectUnauthorized: false },
+    },
   },
 };
