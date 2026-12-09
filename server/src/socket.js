@@ -8,9 +8,18 @@ const { rollDice } = require('./utils/dice');
 let ioInstance = null;
 
 function setupSocket(server) {
+  const allowedOrigins = (process.env.CLIENT_ORIGINS || process.env.CLIENT_ORIGIN ||
+    'http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
   const io = new Server(server, {
     cors: {
-      origin: (origin, callback) => callback(null, true),
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+        return callback(new Error(`CORS: origin ${origin} не разрешён`));
+      },
       methods: ['GET', 'POST'],
       credentials: true
     }
@@ -42,13 +51,58 @@ function setupSocket(server) {
   io.on('connection', (socket) => {
     console.log(`🔌 WebSocket подключен: ${socket.user.username} (${socket.id})`);
 
-    // Вход в комнату
+    // Системное сообщение о входе/выходе из игровой комнаты.
+    const publishRoomSystemMessage = async (roomId, text, excludeSocket = false) => {
+      const message = await Message.create({
+        roomId,
+        userId: socket.user.id,
+        username: socket.user.username,
+        avatarUrl: socket.user.avatarUrl || null,
+        type: 'system',
+        text
+      });
+
+      const roomName = `room_${roomId}`;
+      if (excludeSocket) socket.to(roomName).emit('newMessage', message);
+      else io.to(roomName).emit('newMessage', message);
+    };
+
+    const leaveSocketRoom = async (roomId = socket.roomId) => {
+      if (roomId === undefined || roomId === null || roomId === '') return;
+      const numericRoomId = Number(roomId);
+      if (!Number.isInteger(numericRoomId)) return;
+
+      const roomName = `room_${numericRoomId}`;
+      const wasJoined = socket.rooms.has(roomName);
+      if (wasJoined) socket.leave(roomName);
+      if (Number(socket.roomId) === numericRoomId) socket.roomId = null;
+
+      if (wasJoined) {
+        try {
+          await publishRoomSystemMessage(
+            numericRoomId,
+            `${socket.user.username} покинул игру`
+          );
+        } catch (err) {
+          console.error('Ошибка сообщения о выходе из комнаты:', err);
+        }
+      }
+    };
+
+    // Вход в комнату. Повторный join той же комнаты не создаёт лишнее уведомление.
     socket.on('joinRoom', async (roomId) => {
       try {
         const numericRoomId = Number(roomId);
-
         if (!Number.isInteger(numericRoomId)) {
           return socket.emit('error', 'Некорректный ID комнаты');
+        }
+
+        const room = await Room.findByPk(numericRoomId, {
+          attributes: ['id', 'isActive', 'expiresAt']
+        });
+        if (!room) return socket.emit('error', 'Комната не найдена');
+        if (!room.isActive || new Date(room.expiresAt).getTime() <= Date.now()) {
+          return socket.emit('error', 'Комната завершена или находится в архиве');
         }
 
         const participant = await RoomParticipant.findOne({
@@ -62,15 +116,38 @@ function setupSocket(server) {
           return socket.emit('error', 'Вы не участник этой комнаты');
         }
 
-        socket.join(`room_${numericRoomId}`);
+        const roomName = `room_${numericRoomId}`;
+        if (socket.rooms.has(roomName)) return;
+
+        // Один сокет одновременно участвует только в одной игровой комнате.
+        if (socket.roomId && Number(socket.roomId) !== numericRoomId) {
+          await leaveSocketRoom(socket.roomId);
+        }
+
+        socket.join(roomName);
         socket.roomId = numericRoomId;
 
+        try {
+          await publishRoomSystemMessage(
+            numericRoomId,
+            `${socket.user.username} присоединился к игре`,
+            true
+          );
+        } catch (messageError) {
+          console.error('Ошибка сообщения о подключении:', messageError);
+        }
       } catch (err) {
         console.error('Ошибка входа в комнату:', err);
+        socket.emit('error', 'Не удалось подключиться к комнате');
       }
     });
 
-    // Отправка текстового сообщения, в том числе от имени NPC
+    // Явный выход из комнаты при переключении страницы или комнаты.
+    socket.on('leaveRoom', async (roomId) => {
+      await leaveSocketRoom(roomId ?? socket.roomId);
+    });
+
+    // Отправка текстового сообщения, в том числе от имени NPC.
     socket.on('chatMessage', async ({ roomId, text, characterId } = {}) => {
       try {
         const numericRoomId = Number(roomId);
@@ -80,6 +157,14 @@ function setupSocket(server) {
 
         if (cleanText.length > 1000) {
           return socket.emit('error', 'Сообщение не должно быть длиннее 1000 символов');
+        }
+
+        const room = await Room.findByPk(numericRoomId, {
+          attributes: ['id', 'gameMasterId', 'isActive', 'expiresAt']
+        });
+        if (!room) return socket.emit('error', 'Комната не найдена');
+        if (!room.isActive || new Date(room.expiresAt).getTime() <= Date.now()) {
+          return socket.emit('error', 'Нельзя отправлять сообщения в завершённую комнату');
         }
 
         const participant = await RoomParticipant.findOne({
@@ -98,11 +183,7 @@ function setupSocket(server) {
         let npcId = null;
 
         if (characterId !== undefined && characterId !== null && characterId !== '') {
-          const room = await Room.findByPk(numericRoomId, {
-            attributes: ['id', 'gameMasterId']
-          });
-
-          if (!room || Number(room.gameMasterId) !== Number(socket.user.id)) {
+          if (Number(room.gameMasterId) !== Number(socket.user.id)) {
             return socket.emit('error', 'Только GM может говорить от имени NPC');
           }
 
@@ -141,7 +222,7 @@ function setupSocket(server) {
       }
     });
 
-    // Бросок кубиков
+    // Бросок кубиков.
     socket.on('rollDice', async ({ roomId, dice, characterId } = {}, callback) => {
       const respond = (data) => {
         if (typeof callback === 'function') callback(data);
@@ -149,12 +230,20 @@ function setupSocket(server) {
 
       try {
         const numericRoomId = Number(roomId);
-
         if (!Number.isInteger(numericRoomId)) {
           return respond({ success: false, error: 'Некорректный ID комнаты' });
         }
 
-        // Проверяем участие пользователя
+        const room = await Room.findByPk(numericRoomId, {
+          attributes: ['id', 'gameMasterId', 'isActive', 'expiresAt']
+        });
+        if (!room) {
+          return respond({ success: false, error: 'Комната не найдена' });
+        }
+        if (!room.isActive || new Date(room.expiresAt).getTime() <= Date.now()) {
+          return respond({ success: false, error: 'Нельзя бросать кубики в завершённой комнате' });
+        }
+
         const participant = await RoomParticipant.findOne({
           where: {
             roomId: numericRoomId,
@@ -169,19 +258,10 @@ function setupSocket(server) {
           });
         }
 
-        const room = await Room.findByPk(numericRoomId, {
-          attributes: ['id', 'gameMasterId']
-        });
-
-        if (!room) {
-          return respond({ success: false, error: 'Комната не найдена' });
-        }
-
         const isGM = Number(room.gameMasterId) === Number(socket.user.id);
-
         let rollCharacter = null;
 
-        // Если персонаж передан явно — проверяем права на его использование
+        // Если персонаж передан явно — проверяем права на его использование.
         if (characterId !== undefined && characterId !== null && characterId !== '') {
           rollCharacter = await Character.findOne({
             where: {
@@ -212,7 +292,6 @@ function setupSocket(server) {
             });
           }
         } else if (participant.characterId) {
-          // Если персонаж не указан, используем персонажа участника
           rollCharacter = await Character.findOne({
             where: {
               id: participant.characterId,
@@ -222,10 +301,7 @@ function setupSocket(server) {
           });
         }
 
-        // Генерируем результат на сервере
         const result = rollDice(dice);
-
-        // Создаём сообщение с флагом анимации
         const tempMsg = await Message.create({
           roomId: numericRoomId,
           userId: socket.user.id,
@@ -241,17 +317,13 @@ function setupSocket(server) {
           }
         });
 
-        // Всем участникам комнаты отправляем начало броска
         io.to(`room_${numericRoomId}`).emit('newMessage', tempMsg);
-
-        // Клиенту возвращаем сообщение и результат
         respond({
           success: true,
           message: tempMsg,
           rollResult: tempMsg.rollResult
         });
 
-        // По завершении анимации фиксируем результат
         setTimeout(async () => {
           try {
             const updatedMsg = await Message.findByIdAndUpdate(
@@ -267,10 +339,8 @@ function setupSocket(server) {
             console.error('Ошибка обновления результата броска:', err);
           }
         }, 2000);
-
       } catch (err) {
         console.error('Ошибка броска кубика:', err);
-
         respond({
           success: false,
           error: err.message || 'Не удалось бросить кубик'
@@ -278,22 +348,19 @@ function setupSocket(server) {
       }
     });
 
-    // Отключение пользователя
+    // При неожиданном отключении сокет автоматически покидает комнаты,
+    // но socket.roomId сохраняется нами для системного уведомления.
     socket.on('disconnect', async () => {
       console.log(`❌ WebSocket отключен: ${socket.user.username}`);
+      const disconnectedRoomId = socket.roomId;
+      socket.roomId = null;
 
-      if (socket.roomId) {
+      if (disconnectedRoomId) {
         try {
-          const sysMsg = await Message.create({
-            roomId: socket.roomId,
-            userId: socket.user.id,
-            username: socket.user.username,
-            avatarUrl: socket.user.avatarUrl || null,
-            type: 'system',
-            text: `${socket.user.username} покинул игру`
-          });
-
-          socket.to(`room_${socket.roomId}`).emit('newMessage', sysMsg);
+          await publishRoomSystemMessage(
+            disconnectedRoomId,
+            `${socket.user.username} покинул игру`
+          );
         } catch (err) {
           console.error('Ошибка сообщения об отключении:', err);
         }

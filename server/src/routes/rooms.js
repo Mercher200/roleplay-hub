@@ -20,10 +20,23 @@ const SALT_ROUNDS = 10;
 const safeRoom = (room) => {
   const plain = room.toJSON ? room.toJSON() : { ...room };
   delete plain.passwordHash;
-  
+
   if (plain.expiresAt) {
-    const diffMs = new Date(plain.expiresAt).getTime() - new Date().getTime();
+    const diffMs = new Date(plain.expiresAt).getTime() - Date.now();
     plain.remainingMinutes = Math.max(0, Math.ceil(diffMs / 60000));
+  }
+  return plain;
+};
+
+// В каталоге закрытых комнат показываем только карточку-приглашение,
+// не раскрывая сценарий и настройки карты до успешного входа.
+const roomListItem = (room) => {
+  const plain = safeRoom(room);
+  if (plain.isPrivate) {
+    plain.scenario = 'Описание доступно после входа в комнату';
+    delete plain.mapImageUrl;
+    delete plain.keyPoints;
+    delete plain.gameState;
   }
   return plain;
 };
@@ -68,13 +81,26 @@ async function broadcastRoomUpdate(roomId) {
 // GET МАРШРУТЫ (Строго в таком порядке!)
 // ==========================================
 
-// GET /api/rooms — список всех активных комнат
-router.get('/', async (req, res, next) => {
+// GET /api/rooms — каталог активных комнат для авторизованных пользователей
+router.get('/', requireAuth, async (req, res, next) => {
   try {
-    const where = req.query.includeArchived === 'true' ? {} : { 
-      isActive: true,
-      expiresAt: { [Op.gt]: new Date() } // Показываем только живые комнаты
-    };
+    const includeArchived = req.query.includeArchived === 'true';
+    const where = includeArchived
+      ? {}
+      : { isActive: true, expiresAt: { [Op.gt]: new Date() } };
+
+    // Архивные комнаты видны только их GM и бывшим участникам.
+    if (includeArchived) {
+      const memberships = await RoomParticipant.findAll({
+        where: { userId: req.user.id },
+        attributes: ['roomId'],
+      });
+      const roomIds = memberships.map((item) => item.roomId);
+      where[Op.or] = [
+        { gameMasterId: req.user.id },
+        { id: { [Op.in]: roomIds } },
+      ];
+    }
 
     if (req.query.search && typeof req.query.search === 'string') {
       const q = req.query.search.trim();
@@ -83,10 +109,10 @@ router.get('/', async (req, res, next) => {
 
     const rooms = await Room.findAll({
       where,
-      order: [['createdAt', 'DESC']], // Сначала новые
+      order: [['createdAt', 'DESC']],
       include: [{ model: User, as: 'gameMaster', attributes: ['id', 'username'] }],
     });
-    res.json(rooms.map(safeRoom));
+    res.json(rooms.map(roomListItem));
   } catch (e) { next(e); }
 });
 
@@ -130,23 +156,45 @@ router.get('/history', requireAuth, async (req, res, next) => {
 });
 
 // GET /api/rooms/:id — конкретная комната
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', requireAuth, async (req, res, next) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) throw new HttpError(400, 'ID должен быть числом');
 
     const room = await Room.findByPk(id, {
       include: [
-        { model: User, as: 'gameMaster', attributes: ['id', 'username'] },
+        { model: User, as: 'gameMaster', attributes: ['id', 'username', 'avatarUrl'] },
         { model: Character, as: 'characters' },
-        { 
-          model: RoomParticipant, 
+        {
+          model: RoomParticipant,
           as: 'participants',
-          include: [{ model: User, as: 'user', attributes: ['id', 'username'] }] 
+          include: [{ model: User, as: 'user', attributes: ['id', 'username', 'avatarUrl'] }]
         }
       ],
     });
     if (!room) throw new HttpError(404, 'Комната не найдена');
+
+    const isGM = Number(room.gameMasterId) === Number(req.user.id);
+    const isParticipant = room.participants?.some(
+      (participant) => Number(participant.userId) === Number(req.user.id)
+    );
+
+    if (!isGM && !isParticipant) {
+      if (!room.isActive || new Date(room.expiresAt).getTime() <= Date.now()) {
+        throw new HttpError(404, 'Комната не найдена');
+      }
+
+      // До входа пользователь получает только данные, нужные для экрана приглашения.
+      const preview = safeRoom(room);
+      delete preview.scenario;
+      delete preview.mapImageUrl;
+      delete preview.keyPoints;
+      delete preview.gameState;
+      preview.characters = [];
+      preview.participants = [];
+      return res.json(preview);
+    }
+
     res.json(safeRoom(room));
   } catch (e) { next(e); }
 });
@@ -346,20 +394,21 @@ router.post('/:id/join', requireAuth, async (req, res, next) => {
       throw new HttpError(410, 'Срок жизни этой комнаты истек');
     }
 
-    const existing = await RoomParticipant.findOne({
+    const existingMemberships = await RoomParticipant.findAll({
       where: { userId: req.user.id },
       include: [{ model: Room, as: 'room', required: true }],
     });
-    
-    if (existing) {
-      const isExpired = new Date(existing.room.expiresAt) < new Date();
-      
-      if (existing.room.isActive && !isExpired) {
-        if (existing.roomId === id) throw new HttpError(409, 'Вы уже в этой комнате');
-        throw new HttpError(409, 'Вы уже в другой активной комнате. Сначала покиньте её.');
-      } else {
-        await existing.destroy();
+
+    const activeMembership = existingMemberships.find((membership) =>
+      membership.room?.isActive &&
+      new Date(membership.room.expiresAt).getTime() > Date.now()
+    );
+
+    if (activeMembership) {
+      if (Number(activeMembership.roomId) === id) {
+        throw new HttpError(409, 'Вы уже в этой комнате');
       }
+      throw new HttpError(409, 'Вы уже в другой активной комнате. Сначала покиньте её.');
     }
 
     const role = room.gameMasterId === req.user.id ? 'gm' : 'player';
@@ -376,6 +425,18 @@ router.post('/:id/join', requireAuth, async (req, res, next) => {
       if (playersCount >= room.maxPlayers) {
         throw new HttpError(409, `Комната заполнена (максимум ${room.maxPlayers} игроков)`);
       }
+    }
+
+    // После завершения/истечения старых сессий удаляем все устаревшие связи.
+    // Это не переносит старых персонажей: новые персонажи принадлежат только новой комнате.
+    const staleMemberships = existingMemberships.filter((membership) =>
+      !membership.room?.isActive ||
+      new Date(membership.room.expiresAt).getTime() <= Date.now()
+    );
+    if (staleMemberships.length) {
+      await RoomParticipant.destroy({
+        where: { id: staleMemberships.map((membership) => membership.id) },
+      });
     }
 
     let characterId = null;

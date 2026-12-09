@@ -1,7 +1,7 @@
 // src/routes/characters.js
 const express = require('express');
 const { Op } = require('sequelize');
-const { Character, Room } = require('../../models');
+const { Character, Room, RoomParticipant } = require('../../models');
 const HttpError = require('../utils/HttpError');
 const { validateCharacterBody } = require('../middleware/validate');
 const { requireAuth } = require('../middleware/auth');
@@ -24,8 +24,8 @@ async function loadCharacterForGM(req) {
   return { ch, room };
 }
 
-// GET /api/characters?roomId=1&search=гн — публичный
-router.get('/', async (req, res, next) => {
+// GET /api/characters?roomId=1&search=гн — только для авторизованных участников комнаты
+router.get('/', requireAuth, async (req, res, next) => {
   try {
     const where = {};
 
@@ -34,6 +34,31 @@ router.get('/', async (req, res, next) => {
       const roomId = Number(req.query.roomId);
       if (!Number.isInteger(roomId)) throw new HttpError(400, 'roomId должен быть числом');
       where.roomId = roomId;
+    }
+
+    // Не выдаём персонажей комнаты до вступления пользователя в неё.
+    // Пустой массив позволяет экрану предварительного входа отрисоваться;
+    // после join клиент повторно загружает комнату и список персонажей.
+    if (req.query.roomId !== undefined) {
+      const room = await Room.findByPk(where.roomId);
+      if (!room) throw new HttpError(404, 'Комната не найдена');
+      const isGM = Number(room.gameMasterId) === Number(req.user.id);
+      const participant = await RoomParticipant.findOne({
+        where: { roomId: room.id, userId: req.user.id },
+        attributes: ['id'],
+      });
+      if (!isGM && !participant) return res.json([]);
+    } else {
+      const memberships = await RoomParticipant.findAll({
+        where: { userId: req.user.id },
+        attributes: ['roomId'],
+      });
+      const roomIds = memberships.map((item) => item.roomId);
+      const gmRooms = await Room.findAll({
+        where: { gameMasterId: req.user.id },
+        attributes: ['id'],
+      });
+      where.roomId = { [Op.in]: [...new Set([...roomIds, ...gmRooms.map((room) => room.id)])] };
     }
 
     // Поиск по имени / расе / классу (регистронезависимо)
@@ -53,13 +78,21 @@ router.get('/', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// GET /api/characters/:id — публичный
-router.get('/:id', async (req, res, next) => {
+// GET /api/characters/:id — только для авторизованных участников комнаты
+router.get('/:id', requireAuth, async (req, res, next) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) throw new HttpError(400, 'ID должен быть числом');
     const ch = await Character.findByPk(id);
     if (!ch) throw new HttpError(404, 'Персонаж не найден');
+    const room = await Room.findByPk(ch.roomId);
+    if (!room) throw new HttpError(404, 'Комната персонажа не найдена');
+    const isGM = Number(room.gameMasterId) === Number(req.user.id);
+    const participant = await RoomParticipant.findOne({
+      where: { roomId: room.id, userId: req.user.id },
+      attributes: ['id'],
+    });
+    if (!isGM && !participant) throw new HttpError(403, 'Нет доступа к персонажу этой комнаты');
     res.json(ch);
   } catch (e) { next(e); }
 });
@@ -158,9 +191,11 @@ router.patch('/:id/stats', requireAuth, async (req, res, next) => {
 router.delete('/:id', requireAuth, async (req, res, next) => {
   try {
     const { ch } = await loadCharacterForGM(req);
-    await ch.destroy();
+    const id = ch.id;
     const roomId = ch.roomId;
+
     await ch.destroy();
+
     const io = getIo();
     if (io) io.to(`room_${roomId}`).emit('characterDeleted', { id, roomId });
     res.status(204).send();

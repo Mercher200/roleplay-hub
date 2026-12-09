@@ -45,12 +45,18 @@ export default function RoomChat({ roomId, canRollDice = true, onGameRoll, rollC
       setMessages((prev) => prev.map(m => m._id === updatedMsg._id ? updatedMsg : m));
     };
 
+    const handleMessageDeleted = ({ _id }) => {
+      setMessages((prev) => prev.filter((message) => message._id !== _id));
+    };
+
     socket.on('newMessage', handleNewMessage);
     socket.on('messageUpdated', handleMessageUpdated);
+    socket.on('messageDeleted', handleMessageDeleted);
 
     return () => {
       socket.off('newMessage', handleNewMessage);
       socket.off('messageUpdated', handleMessageUpdated);
+      socket.off('messageDeleted', handleMessageDeleted);
     };
   }, [roomId]);
 

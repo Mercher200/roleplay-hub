@@ -37,6 +37,7 @@ export default function RoomPage({ roomId, onBack }) {
   const [characters, setCharacters] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [socketError, setSocketError] = useState(null);
   const [isJoined, setIsJoined] = useState(false);
   const [joining, setJoining] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -147,6 +148,7 @@ const loadRoom = async () => {
           if (roomRes.data.gameMasterId === user.id) {
             await joinRoom(roomId);
             setIsJoined(true);
+            if (socket.connected) socket.emit('joinRoom', Number(roomId));
           } else {
             setIsJoined(false);
           }
@@ -164,6 +166,13 @@ const loadRoom = async () => {
 
   useEffect(() => { loadRoom(); }, [roomId]);
 
+  // При уходе со страницы комнаты освобождаем Socket.IO-подписку.
+  useEffect(() => {
+    return () => {
+      if (socket.connected) socket.emit('leaveRoom', Number(roomId));
+    };
+  }, [roomId]);
+
   useEffect(() => { if (room && room.remainingMinutes !== undefined) setTimeLeft(room.remainingMinutes); }, [room]);
   useEffect(() => {
     if (timeLeft === null) return;
@@ -174,6 +183,7 @@ const loadRoom = async () => {
 
     useEffect(() => {
     const joinCurrentRoom = async () => {
+      setSocketError(null);
       socket.emit('joinRoom', Number(roomId));
       // После переподключения восстанавливаем полный снимок комнаты из API,
       // чтобы клиенты не оставались со старыми координатами персонажей.
@@ -211,10 +221,26 @@ const loadRoom = async () => {
       }
     };
 
+    const onCharCreated = (createdChar) => {
+      if (Number(createdChar.roomId) !== Number(roomId)) return;
+      setCharacters(prev => (
+        prev.some(character => Number(character.id) === Number(createdChar.id))
+          ? prev
+          : [...prev, createdChar]
+      ));
+    };
+
+    const onSocketError = (message) => {
+      setSocketError(typeof message === 'string' ? message : 'Ошибка игрового соединения');
+    };
+
     const onCharUpdated = (updatedChar) => {
       setCharacters(prev => prev.map(c => Number(c.id) === Number(updatedChar.id) ? { ...c, ...updatedChar } : c));
     };
-    const onCharDeleted = ({ id }) => setCharacters(prev => prev.filter(c => c.id !== id));
+    const onCharDeleted = ({ id, roomId: deletedRoomId }) => {
+      if (deletedRoomId !== undefined && Number(deletedRoomId) !== Number(roomId)) return;
+      setCharacters(prev => prev.filter(character => Number(character.id) !== Number(id)));
+    };
     
     // ИЗМЕНИТЬ handleRoomDeleted:
     const handleRoomDeleted = (deletedRoomId) => { 
@@ -234,21 +260,25 @@ const loadRoom = async () => {
 
     socket.on('roomUpdated', onRoomUpdated);
     socket.on('gameEnded', handleGameEnded); // <--- ПОДПИСЫВАЕМСЯ
+    socket.on('characterCreated', onCharCreated);
     socket.on('characterUpdated', onCharUpdated);
     socket.on('characterDeleted', onCharDeleted);
     socket.on('roomDeleted', handleRoomDeleted);
     socket.on('newMessage', handleNewMessage);
     socket.on('messageUpdated', handleMessageUpdated);
+    socket.on('error', onSocketError);
 
     return () => {
       socket.off('connect', joinCurrentRoom);
       socket.off('roomUpdated', onRoomUpdated);
       socket.off('gameEnded', handleGameEnded); // <--- ОТПИСЫВАЕМСЯ
+      socket.off('characterCreated', onCharCreated);
       socket.off('characterUpdated', onCharUpdated);
       socket.off('characterDeleted', onCharDeleted);
       socket.off('roomDeleted', handleRoomDeleted);
       socket.off('newMessage', handleNewMessage);
       socket.off('messageUpdated', handleMessageUpdated);
+      socket.off('error', onSocketError);
     };
   }, [roomId, onBack, user, gameSummary]); // <--- Добавь gameSummary в зависимости
 
@@ -357,7 +387,7 @@ const loadRoom = async () => {
   };
   const handleJoin = async (e) => {
     if (e) e.preventDefault(); setJoining(true); setError(null);
-    try { await joinRoom(roomId, { password }); setIsJoined(true); setPassword(''); loadRoom(); }
+    try { await joinRoom(roomId, { password }); setIsJoined(true); setPassword(''); setSocketError(null); if (socket.connected) socket.emit('joinRoom', Number(roomId)); loadRoom(); }
     catch (err) { setError(extractError(err)); }
     finally { setJoining(false); }
   };
@@ -410,6 +440,7 @@ if (!isJoined) {
           <h2 style={{ marginTop: 10 }}>{room.name}</h2>
           <p className="subtitle">{room.isPrivate ? '🔒 Закрытая' : '🌐 Открытая'}</p>
           {error && <div className="error">{error}</div>}
+          {socketError && <div className="error">{socketError}</div>}
           <form onSubmit={handleJoin} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
             {room.isPrivate && <input type="password" placeholder="Пароль" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />}
             <button className="btn" type="submit" disabled={joining}>Войти</button>
@@ -455,6 +486,8 @@ if (!isJoined) {
   return (
     <div className="room-page">
       
+      {socketError && <div className="error" role="alert">{socketError}</div>}
+
       <header className="room-page-header">
         <nav className="room-tabs" aria-label="Разделы комнаты">
           <button type="button" className={`btn room-tab ${activeTab === 'info' ? '' : 'btn-secondary'}`} onClick={() => setActiveTab('info')}>О комнате</button>

@@ -6,6 +6,7 @@ const { isMongoReady } = require('../mongo');
 const { requireAuth } = require('../middleware/auth');
 const { rollDice } = require('../utils/dice');
 const HttpError = require('../utils/HttpError');
+const { getIo } = require('../socket');
 
 const router = express.Router({ mergeParams: true });
 
@@ -49,7 +50,9 @@ router.post('/messages', requireAuth, requireMongo, async (req, res, next) => {
   try {
     const { room } = await requireParticipant(req);
 
-    if (!room.isActive) throw new HttpError(409, 'Комната в архиве, чат закрыт');
+    if (!room.isActive || new Date(room.expiresAt).getTime() <= Date.now()) {
+      throw new HttpError(409, 'Комната завершена или находится в архиве, чат закрыт');
+    }
 
     const text = (req.body.text || '').trim();
     if (!text) throw new HttpError(400, 'Текст сообщения обязателен');
@@ -65,6 +68,8 @@ router.post('/messages', requireAuth, requireMongo, async (req, res, next) => {
       text,
     });
 
+    const io = getIo();
+    if (io) io.to(`room_${room.id}`).emit('newMessage', message);
     res.status(201).json(message);
   } catch (e) { next(e); }
 });
@@ -73,7 +78,9 @@ router.post('/roll', requireAuth, requireMongo, async (req, res, next) => {
   try {
     const { room } = await requireParticipant(req);
 
-    if (!room.isActive) throw new HttpError(409, 'Комната в архиве, броски недоступны');
+    if (!room.isActive || new Date(room.expiresAt).getTime() <= Date.now()) {
+      throw new HttpError(409, 'Комната завершена или находится в архиве, броски недоступны');
+    }
 
     const result = rollDice(req.body.dice);
     const user = await User.findByPk(req.user.id, { attributes: ['id', 'username'] });
@@ -87,6 +94,8 @@ router.post('/roll', requireAuth, requireMongo, async (req, res, next) => {
       rollResult: result,
     });
 
+    const io = getIo();
+    if (io) io.to(`room_${room.id}`).emit('newMessage', message);
     res.status(201).json(message);
   } catch (e) { next(e); }
 });
@@ -96,7 +105,9 @@ router.put('/messages/:messageId', requireAuth, requireMongo, async (req, res, n
     const { room } = await requireParticipant(req);
     const { messageId } = req.params;
 
-    if (!room.isActive) throw new HttpError(409, 'Комната в архиве, чат закрыт');
+    if (!room.isActive || new Date(room.expiresAt).getTime() <= Date.now()) {
+      throw new HttpError(409, 'Комната завершена или находится в архиве, чат закрыт');
+    }
 
     const text = (req.body.text || '').trim();
     if (!text) throw new HttpError(400, 'Текст сообщения обязателен');
@@ -115,6 +126,8 @@ router.put('/messages/:messageId', requireAuth, requireMongo, async (req, res, n
     message.text = text;
     await message.save();
 
+    const io = getIo();
+    if (io) io.to(`room_${room.id}`).emit('messageUpdated', message);
     res.json(message);
   } catch (e) { next(e); }
 });
@@ -123,6 +136,10 @@ router.delete('/messages/:messageId', requireAuth, requireMongo, async (req, res
   try {
     const { room } = await requireParticipant(req);
     const { messageId } = req.params;
+
+    if (!room.isActive || new Date(room.expiresAt).getTime() <= Date.now()) {
+      throw new HttpError(409, 'Комната завершена, удаление сообщений недоступно');
+    }
 
     const message = await Message.findOne({ _id: messageId, roomId: room.id });
     if (!message) throw new HttpError(404, 'Сообщение не найдено');
@@ -136,6 +153,8 @@ router.delete('/messages/:messageId', requireAuth, requireMongo, async (req, res
 
     await message.deleteOne();
 
+    const io = getIo();
+    if (io) io.to(`room_${room.id}`).emit('messageDeleted', { _id: messageId, roomId: room.id });
     res.status(204).send(); 
   } catch (e) { next(e); }
 });

@@ -2,7 +2,6 @@
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 
-const Message = require('./src/models/mongo/Message');
 const express = require('express');
 const cors = require('cors');
 const http = require('http');
@@ -24,12 +23,24 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 // ================= MIDDLEWARE =================
-app.use(cors({
-  origin: (origin, callback) => callback(null, true), // Разрешаем любой origin
+const allowedOrigins = (process.env.CLIENT_ORIGINS || process.env.CLIENT_ORIGIN ||
+  'http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    // Запросы без Origin (например, curl и внутренние health-check) разрешены.
+    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error(`CORS: origin ${origin} не разрешён`));
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
-}));
+};
+
+app.use(cors(corsOptions));
 app.use(express.json());
 
 // Логгер запросов
